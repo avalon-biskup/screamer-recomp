@@ -1,0 +1,13 @@
+gen/
+build/
+save/
+save*/
+*.app/
+*.bmp
+*.png
+*.bin
+__pycache__/
+.DS_Store
+art/
+*.jpg
+*.icns

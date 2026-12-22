@@ -1,0 +1,78 @@
+# Notes (link addresses; run-time address = link + 0x400000)
+
+## How it works
+`tools/recomp.py` (x86 -> C, one function per guest function) + `runtime/` + `games/NAME.c`; hooks and patches: `tools/games/NAME.py`.
+Code reached at an unknown address runs in `runtime/interp.c`. Guest memory is at a fixed host address (`M`).
+
+## Screamer 2 (S2_3DFX.EXE) - verified by disassembly and runs
+| Address | What |
+|---|---|
+| 34768 | race loop: 50c5a waits for 2 ticks of 100 Hz (counter 519ea), 34c3c step + draw, 56578 swap |
+| 34a98 | draw; 34954(eax = view) world, 4f658 labels over cars, 4c464 HUD; mirror = view 2, 34c22 |
+| 54d2c | set view: eax half width, edx height, ebx centre line |
+| 1396cc | pointers to the cameras; record at +a64: 3 angles (11 bit), x y z, 3x3 Q14, transpose |
+| 13dacc | list of objects (0 ends; top 2 bits = hidden): +8 x y z, +14 angles, +20 animation |
+| 1396d8 | cars, 0xcc0 each, count 151680; +990 -> position |
+| b00fc | table column -> x (floats); 7babc.. corners of the culling frustum; f064c 130 Glide thunks |
+| 154764 | where the view starts (+3e800: second view of the split screen); 151748 & 40: split screen |
+The 100 Hz counter comes from a 120 Hz timer: steps begin 16.7 or 25 ms apart but stand for 20 ms (`tw_tick`).
+
+## Screamer Rally (STRT3FX.EXE) - Screamer 2's engine, `games/engine2.h` serves both
+Addresses: `games/rally.c`, `tools/games/rally.py`; most are from ScreamerRally-Recomp's notes (docs/re/strt3fx.md), checked by runs.
+`tools/match.py A.EXE B.EXE ADDR...` finds a place of one program in the other.
+Differences: the program waits for one tick only (504e2), so the pace is set here: 3 ticks in races (4f780), 2 in menus (4f6de).
+Its configuration says it lives in C:\\SR, which is taken for the game's folder. It needs over 16 MB and some 400 DOS memory blocks.
+Autopilot for tests: `poke 12977c 0`; one lap: `poke 143714 1`.
+
+## The sound driver's trap (both 3dfx programs)
+The HMI driver reads the DMA count in two halves. When the count moved in between, the position seemed to jump back, the driver mixed
+"a whole buffer" and cleared 32 bytes behind it: the heap's list broke and the next menu stayed black, now and then. `dma_in` now
+hands out both halves of one moment, and `mixer` (tools/games/common.py) limits the length.
+
+## Screamer (STARTH.EXE) - verified by disassembly and runs
+| Address | What |
+|---|---|
+| 1ff14 | race loop: 1fc38 waits for 2 ticks (107f9), 1ff70 step + draw, 2aa98 shows the picture |
+| 8ac78 / 81ab0 | camera record -> matrices / draw the object list 106350 (-1 ends) |
+| 4c850 | set view, like 54d2c above |
+| 121528 | pointer to the picture, 640 x 400, 8 bit; the rasterisers are unrolled for exactly 640 columns |
+| 25020 25b10 25d28 102e4 102b0 1075f 107a1 8c160 8c150 | text, sprite, shade, line, run-length picture, flips, clear, painted background |
+| 25db0 | CD drive set-up; needs 176 KB of DOS memory given back by the sound driver (`dos_free`) |
+Wide picture: three pictures of 640 columns with shifted centres (`wo`), 2D drawing noted and repeated on the window whose edge it
+belongs to (`games/screamer1.c`).
+
+## 60 fps (`runtime/tween.c`)
+Last two steps' cameras and objects are kept; a frame puts them in between, draws, then memory, registers and the card's state are put
+back. No frames in between across camera cuts. Script commands `stats`, `burst N PREFIX`, `steps 1` check it.
+
+Everything that moves must be put at the camera's moment, or it shakes against it: position, angles (`turn`: the short way about one
+axis), and a car's parts (record +40: 20 bytes each, table, count, angles, offset). New smoke puffs and tyre marks (list entry's bit 30 goes
+off) stay hidden until the step's end. The two steps' object lists must both survive `tw_ready`. Late frames are left out, never squeezed in.
+`exact` (engine2.h) works out the corners of a part unrounded; the program puts them on whole columns and lines of 640 x 480.
+
+## Speed
+Measured 2026-12-22 on an M4 Pro, races at 16:9 with `tests/perf.sh DIR` (drawing: one frame in between):
+Screamer 5.9 -> 2.7 ms, Screamer 2 1.35 -> 1.0, Rally 2.1 -> 1.4; processor 100% of a core -> about 30, 14 and 16%.
+* The programs wait for their next step in tight loops (Screamer 1fc40, Screamer 2 519b5, Rally 504dd): `idle` (hw.c) sleeps there until the
+  next timer interrupt, 1 ms at most.
+* `HOT` in tools/games/NAME.py: pixel loops that work on registers of their own (`runtime/hot.h`), 2.5 times as fast. Only for functions
+  without calls, x87 and segment loads; the translator refuses others. Checked by drawing 7740 frames both ways: memory was the same.
+* Memory is copied once per step and put back after each frame. Pictures the 3dfx games write to the frame buffer become one texture each.
+* Tried, no use: -O3, -mcpu, copying memory on several cores (0.3 ms less, more processor time in all).
+
+## Controllers (`runtime/pad.c`)
+The input routine (3a2e0 Rally, 3a0a0 Screamer 2, 24da0 Screamer) turns key assignments (6 x 1c: bound, axis?, kind, device, axis,
+direction, key) into six values behind them (+a8, 0..3ff: accelerate, brake, left, right, gear up, gear down). `pad_out` adds the controller's when a
+race calls it, and marks left/right as an analog stick (kind 0; value > 0 = right, in both) until the next call.
+The view button asks for the view after the present one: Screamer 11d2a8 (F1 to F4 = 0 1 2 6, table 101da4; no change while the camera moves),
+the others camera +ae4 (Screamer 2: 2 6 4 3, Rally: 2 4 6 3).
+Triggers and buttons count only once they have been seen let go: some controllers report a trigger as pulled for good.
+
+## Tests (hidden and muted)
+`tests/run.sh GAME SECONDS OUT` (script on stdin; helpers in `tests/nav.sh`), `tests/flicker.py`, `tests/strip.py` (the same part of pictures in a row: look at these), `tests/wiggle.py` (cars as the camera sees them), script command
+`pad CONTROL VALUE` (a made-up controller), `tests/app_test.sh APP OUT`.
+The tests' clock leaves out time spent waiting for the processor (`SCR_CALM`; `CALM= tests/run.sh` for the real one).
+At `SPEED=3` Screamer's own clock limit makes the race run slower than the script: measure at speed 1.
+
+## Not checked
+Real window and full screen (display beat, 120 Hz), a real gamepad, sound by ear, Screamer 2's split screen, network play.

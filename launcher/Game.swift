@@ -1,0 +1,217 @@
+import AppKit
+import CryptoKit
+import SwiftUI
+
+enum AppInfo {
+    static let name = "Screamer"
+    static let background = Color(red: 0.03, green: 0.05, blue: 0.12)
+    static let accent = Color(red: 0.86, green: 0.20, blue: 0.09)
+}
+
+/// The games of the series. Each has a program of its own in the app, made from the user's copy.
+enum Title: String, CaseIterable, Identifiable {
+    case screamer1, screamer2, rally
+    var id: Self { self }
+    var name: String {
+        switch self {
+        case .screamer1: return "Screamer"
+        case .screamer2: return "Screamer 2"
+        case .rally: return "Screamer Rally"
+        }
+    }
+    /// The program that tells a game's folder, and its SHA-256: the app only runs the version it was made from.
+    var program: String {
+        switch self {
+        case .screamer1: return "STARTH.EXE"
+        case .screamer2: return "S2_3DFX.EXE"
+        case .rally: return "STRT3FX.EXE"
+        }
+    }
+    var sha256: String {
+        switch self {
+        case .screamer1: return "1246afc95463f96598d5fee764fc99c847b6d3e0bf8ca2268bd362c664bb28a3"
+        case .screamer2: return "e6c24c84650938f2baee5f4b571baa45bb09a93ba12dd24e3e1d2cefd9b6f3ec"
+        case .rally: return "9eac6e12ab309389bdda019cfa695bfbbc791fbda1a4634464a444fce35165d1"
+        }
+    }
+    var executable: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/" + rawValue) }
+    var isBuilt: Bool { FileManager.default.isExecutableFile(atPath: executable.path) }
+}
+
+/// The games' folders, the settings and starting a game.
+@MainActor
+final class Launcher: ObservableObject {
+    enum Files: Equatable {
+        case notBuilt         // the app has no program for it
+        case none             // folder not chosen yet
+        case gone(String)     // chosen before, and not there now
+        case unsupported(String)
+        case ready(URL)
+    }
+
+    @Published private(set) var files = Files.none
+    @Published private(set) var running = false
+    @Published var error: String?
+    @Published var settings: Settings
+
+    nonisolated static let support: URL = {
+        let url = ProcessInfo.processInfo.environment["SCREAMER_SUPPORT"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(AppInfo.name)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }()
+    nonisolated static let iniURL = support.appendingPathComponent("Screamer.ini")
+    nonisolated static let log = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Logs/\(AppInfo.name)/game.log")
+    var saves: URL { Self.support.appendingPathComponent(settings.title.name) }
+
+    init() {
+        settings = Settings(IniFile(url: Self.iniURL))
+        checkFolder()
+    }
+
+    var canPlay: Bool { if case .ready = files { return true } else { return false } }
+
+    // MARK: The game folder
+
+    func checkFolder() {
+        let title = settings.title
+        guard title.isBuilt else { files = .notBuilt; return }
+        guard let path = settings.folders[title] ?? Self.guess(title) else { files = .none; return }
+        let folder = URL(fileURLWithPath: path, isDirectory: true)
+        files = Self.find(title.program, in: folder) == nil ? .gone(path) : Self.check(folder, title)
+        if case .ready = files, settings.folders[title] == nil { settings.folders[title] = path }
+    }
+
+    /// A folder with the game's name beside the app, where the app was built, or beside the other game's folder.
+    nonisolated static func guess(_ title: Title) -> String? {
+        let ini = Settings(IniFile(url: iniURL))
+        let built = (Bundle.main.object(forInfoDictionaryKey: "GameFolders") as? String).map { URL(fileURLWithPath: $0, isDirectory: true) }
+        let places = [Bundle.main.bundleURL.deletingLastPathComponent(), built].compactMap { $0 }
+            + ini.folders.values.map { URL(fileURLWithPath: $0).deletingLastPathComponent() }
+        return places.map { $0.appendingPathComponent(title.name) }
+            .first { if case .ready = check($0, title) { return true } else { return false } }?.path
+    }
+
+    func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose your \(settings.title.name) folder (the one with \(settings.title.program))"
+        panel.prompt = "Choose"
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        if panel.runModal() == .OK, let url = panel.url { use(url) }
+    }
+
+    /// Takes the folder, or the one inside it that holds a game. A wrong one never replaces a working one.
+    func use(_ chosen: URL) {
+        guard !running else { return }
+        error = nil
+        let fm = FileManager.default
+        var isFolder: ObjCBool = false
+        fm.fileExists(atPath: chosen.path, isDirectory: &isFolder)
+        let top = isFolder.boolValue ? chosen : chosen.deletingLastPathComponent()
+        let inside = ((try? fm.contentsOfDirectory(at: top, includingPropertiesForKeys: [.isDirectoryKey],
+                                                   options: .skipsHiddenFiles)) ?? [])
+            .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
+        // the game shown first, then the others: a dropped folder selects its game
+        let titles = [settings.title] + Title.allCases.filter { $0 != settings.title }
+        var why: String?
+        for title in titles where title.isBuilt {
+            for folder in [top] + inside where Self.find(title.program, in: folder) != nil {
+                switch Self.check(folder, title) {
+                case .ready:
+                    settings.folders[title] = folder.path
+                    settings.title = title
+                    saveSettings()
+                    checkFolder()
+                    return
+                case .unsupported(let text): why = why ?? text
+                default: break
+                }
+            }
+        }
+        error = why ?? "“\(top.lastPathComponent)” is not a \(settings.title.name) folder: it has no \(settings.title.program)."
+    }
+
+    /// The file with this name, whatever the case of its name on this disk.
+    nonisolated static func find(_ name: String, in folder: URL) -> URL? {
+        let exact = folder.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: exact.path) { return exact }
+        return (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?
+            .first { $0.caseInsensitiveCompare(name) == .orderedSame }.map { folder.appendingPathComponent($0) }
+    }
+
+    nonisolated static func check(_ folder: URL, _ title: Title) -> Files {
+        guard let url = find(title.program, in: folder), let data = try? Data(contentsOf: url) else {
+            return .unsupported("“\(folder.lastPathComponent)” is incomplete: \(title.program) is missing.")
+        }
+        guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == title.sha256 else {
+            return .unsupported("“\(folder.lastPathComponent)” is another version of \(title.name) (\(title.program) differs). "
+                + "This app only runs the version it was built from.")
+        }
+        guard find("GFX", in: folder) != nil, find("DATA", in: folder) != nil else {
+            return .unsupported("“\(folder.lastPathComponent)” is incomplete: its GFX or DATA folder is missing.")
+        }
+        return .ready(folder)
+    }
+
+    func showSaves() {
+        try? FileManager.default.createDirectory(at: saves, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(saves)
+    }
+
+    func saveSettings() {
+        var ini = IniFile(url: Self.iniURL)
+        settings.write(to: &ini)
+        do { try ini.save() } catch { self.error = "Couldn’t save settings: \(error.localizedDescription)" }
+    }
+
+    func arguments(for folder: URL) -> [String] {
+        var a = ["--game", folder.path, "--save", saves.path, "--log", Self.log.path, "--fps", settings.smooth ? "60" : "original"]
+        if settings.fullscreen {
+            a += ["--fullscreen", "--aspect", settings.widescreen ? "screen" : "4:3"]
+        } else {
+            a += ["--window", settings.windowSize.argument, "--aspect", settings.widescreen ? settings.shape.rawValue : "4:3"]
+        }
+        // a test starts the packaged app unseen (tests/app_test.sh)
+        if let extra = ProcessInfo.processInfo.environment["SCREAMER_ARGS"] { a += extra.split(separator: " ").map(String.init) }
+        return a
+    }
+
+    func play() {
+        guard !running else { return }
+        checkFolder() // its drive may be gone since
+        guard case .ready(let folder) = files else { return }
+        saveSettings()
+        error = nil
+        try? FileManager.default.createDirectory(at: Self.log.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let process = Process()
+        process.executableURL = settings.title.executable
+        process.arguments = arguments(for: folder)
+        process.terminationHandler = { finished in
+            let crashed = finished.terminationReason == .uncaughtSignal || finished.terminationStatus != 0
+            Task { @MainActor in self.gameEnded(crashed: crashed) }
+        }
+        do {
+            try process.run()
+            running = true
+            // The game has its own Dock icon while it runs.
+            NSApp?.windows.forEach { $0.orderOut(nil) }
+            NSApp?.setActivationPolicy(.accessory)
+        } catch {
+            self.error = "Couldn’t start the game: \(error.localizedDescription)"
+        }
+    }
+
+    /// Back to the launcher after a game, to choose the other one or to quit.
+    private func gameEnded(crashed: Bool) {
+        running = false
+        checkFolder()
+        error = crashed ? "The game stopped unexpectedly. Its log is in the Logs folder." : nil
+#if !LAUNCHER_TEST // tests/launcher_test.swift runs unseen
+        NSApp.setActivationPolicy(.regular)
+        NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+#endif
+    }
+}
