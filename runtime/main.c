@@ -1,37 +1,46 @@
 // Start-up, guest memory, dispatch, interrupt delivery, x87 slow paths
 #include "rt.h"
-#include <time.h>
 #include <pthread.h>
 #include <unistd.h>
+#include <sys/stat.h>
+#ifndef _WIN32
 #include <signal.h>
 #include <sys/mman.h>
-#include <sys/stat.h>
 #include <execinfo.h>
 #include <mach-o/dyld.h>
-#include <mach/mach_time.h>
+#endif
 u64 log_t0; cpu_t c; int budget, verbose; char game_dir[1024], save_dir[1024]; int opt_wide=1, opt_fps60=1, opt_mute, opt_fullscreen; double opt_aspect=16./9;
-static void (**ftab)(void); static jmp_buf exitjb; static u8*orig;
+static void (**ftab)(void); static jb_t exitjb; static u8*orig;
 // The program's clock. Tests can run it faster (script command `speed`): everything the game sees stays in step.
 static u64 cl_real,cl_virt; static unsigned cl_k=1;
 // Tests on a busy computer (SCR_CALM=1): time spent waiting for the processor does not count, longer gaps are cut to 2 ms.
-static u64 calm(void){ static pthread_mutex_t m=PTHREAD_MUTEX_INITIALIZER; static u64 last,v; pthread_mutex_lock(&m); u64 r=clock_gettime_nsec_np(CLOCK_UPTIME_RAW); if(!last){ last=v=r; } u64 d=r-last; last=r; v+=d>2000000?2000000:d; u64 o=v; pthread_mutex_unlock(&m); return o; }
-static u64 raw_ns(void){ static int on=-1; if(on<0)on=getenv("SCR_CALM")!=0; return on?calm():clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+static u64 calm(void){ static pthread_mutex_t m=PTHREAD_MUTEX_INITIALIZER; static u64 last,v; pthread_mutex_lock(&m); u64 r=real_ns(); if(!last){ last=v=r; } u64 d=r-last; last=r; v+=d>2000000?2000000:d; u64 o=v; pthread_mutex_unlock(&m); return o; }
+static u64 raw_ns(void){ static int on=-1; if(on<0)on=getenv("SCR_CALM")!=0; return on?calm():real_ns(); }
 u64 now_ns(void){ u64 t=raw_ns(); return cl_k==1&&!cl_real?t:cl_virt+(t-cl_real)*cl_k; }
 void clock_speed(unsigned k){ u64 v=now_ns(); cl_real=raw_ns(); cl_virt=v; cl_k=k?k:1; }
 void clock_back(u64 v){ cl_real=raw_ns(); cl_virt=v; }   // tests: as if no time had passed since V
-void nap_ns(u64 ns){ mach_wait_until(mach_absolute_time()+ns/cl_k*24/1000); }     // Apple silicon counts in 24 MHz
+void nap_ns(u64 ns){ nap_real(ns/cl_k); }
 
+#ifndef _WIN32
+static void win_stack(void){ void*b[40]; int n=backtrace(b,40); backtrace_symbols_fd(b,n,2); }
+#endif
 static void dump(void){
     WARN("eax=%08x ebx=%08x ecx=%08x edx=%08x esi=%08x edi=%08x ebp=%08x esp=%08x eip=%08x ds=%x es=%x fs=%x gs=%x\n",c.r[0],c.r[3],c.r[1],c.r[2],c.r[6],c.r[7],c.r[5],c.r[4],c.eip,c.sb[DS],c.sb[ES],c.sb[FS],c.sb[GS]);
     WARN("recent functions (latest last, link addresses):"); for(int i=40;i>0;i--) WARN(" %x",c.trace[(c.ti-(u32)i)&255]); WARN("\nstack:"); for(u32 i=0;i<24;i++){ u32 a=c.r[4]+i*4; if(a<RAM_SIZE-4)WARN(" %x",r32(a)); } WARN("\n"); }
-void crash(const char*why){ static int in; if(in++)_exit(3); WARN("CRASH: %s\n",why); dump(); void*b[40]; int n=backtrace(b,40); backtrace_symbols_fd(b,n,2); fflush(0); _exit(3); }
+void crash(const char*why){ static int in; if(in++)_exit(3); WARN("CRASH: %s\n",why);
+#ifdef _WIN32
+    win_keys(0);
+#endif
+    dump(); win_stack(); fflush(0); _exit(3); }
 void div_error(u32 a){ static int n; if(n++<20) WARN("divide error at %x (eax=%x edx=%x)\n",a-BIAS,c.r[0],c.r[2]); c.r[0]=0; }
 void hlt(void){ nap_ns(300000); budget=0; poll(); }
+#ifndef _WIN32
 static void onsegv(int s,siginfo_t*si,void*u){ (void)u; char t[100]; snprintf(t,sizeof t,"signal %d, guest address %llx",s,(unsigned long long)((u64)si->si_addr-(u64)M)); crash(t); }
+#endif
 
 // --- interrupts ---------------------------------------------------------
 #define IRQ_MAGIC 0xffff0000u
-static jmp_buf irqjb[32]; static int irqd;
+static jb_t irqjb[32]; static int irqd;
 static void deliver(int vec);
 static void bios_stub(int n){            // default handler for a hardware vector
     if(n==8){ w32(0x46c,r32(0x46c)+1); if(pmvec[0x1c].off!=BIOS_STUB+0x1c) deliver(0x1c); io_out(0x20,0x20,1); }
@@ -52,20 +61,24 @@ void dispatch(u32 a){
     if(a>=0x10000&&a<RAM_SIZE){ interp(a); return; }        // code loaded or generated at run time
     char t[80]; snprintf(t,sizeof t,"jump to %08x",a); crash(t); }
 // A callee came back to somewhere other than its call site: push/ret tricks, _chain_intr, stack switches.
-void badret(u32 want){
-    while(c.eip!=want){ u32 d=c.eip-IRQ_MAGIC; if(d<32){ if((int)d<irqd) longjmp(irqjb[d],1); } dispatch(c.eip+c.sb[CS]); } }
+__attribute__((noinline)) void badret(u32 want){
+    while(c.eip!=want){ u32 d=c.eip-IRQ_MAGIC; if(d<32){ if((int)d<irqd) LONGJMP(irqjb[d]); } dispatch(c.eip+c.sb[CS]); } }
 static void deliver(int vec){
     if(irqd>=30){ WARN("irq nesting too deep\n"); return; }
     u32 magic=IRQ_MAGIC+(u32)irqd,fl=getfl(); u32 sp=c.r[4]; u16 cs=c.seg[CS];
     c.r[4]-=12; w32(c.r[4]+8,fl); w32(c.r[4]+4,c.seg[CS]); w32(c.r[4],magic); c.iff=0; int d=irqd++;
-    if(!_setjmp(irqjb[d])){ setseg(CS,pmvec[vec].sel); dispatch(pmvec[vec].off+c.sb[CS]); if(c.eip!=magic) badret(magic); }
+    if(!SETJMP(irqjb[d])){ setseg(CS,pmvec[vec].sel); dispatch(pmvec[vec].off+c.sb[CS]); if(c.eip!=magic) badret(magic); }
     irqd=d; setseg(CS,cs); if(c.r[4]!=sp) WARN("irq %x: stack %x -> %x\n",vec,sp,c.r[4]); }
 void poll(void){
     static u64 last; budget=400; u64 t=now_ns(); if(t-last>20000){ last=t; hw_tick(t); }
     int n; for(int k=0;k<4&&c.iff&&(n=pic_next())>=0;k++) deliver(n<8?8+n:0x70+n-8); }
 void call_guest(u32 link){ c.r[4]-=4; w32(c.r[4],0xfffe0000u); dispatch(link+BIAS); if(c.eip!=0xfffe0000u)badret(0xfffe0000u); }
-void quit_game(int code){ smc_audit(); fflush(0); _exit(code); }
-void guest_exit(int code){ (void)code; longjmp(exitjb,1); }
+void quit_game(int code){
+#ifdef _WIN32
+    win_keys(0);
+#endif
+    smc_audit(); fflush(0); _exit(code); }
+__attribute__((noinline)) void guest_exit(int code){ (void)code; LONGJMP(exitjb); }
 // Has the program changed code in a way the recompiler did not foresee? (constants it did foresee are read from memory)
 void smc_audit(void){
     const char*f=getenv("SCR_SMC"); if(!f&&!verbose)return; FILE*o=f?fopen(f,"a"):0; int pi=0,bad=0;
@@ -90,18 +103,29 @@ static void run(const char*image){
     orig=malloc(mod.end-mod.base); memcpy(orig,M+mod.base,mod.end-mod.base);
     onlyint=getenv("SCR_INTERP")!=0; hw_init(); dos_init(); fninit(); game_init();
     c.r[ESP]=mod.esp; c.iff=1; setseg(CS,8);setseg(DS,0x10);setseg(SS,0x10);setseg(ES,0x24);
-    if(!_setjmp(exitjb)) dispatch(mod.entry); }
+    if(!SETJMP(exitjb)) dispatch(mod.entry); }
+// memory, crash report, priority: SCR_ALARM=N ends a test that hangs
+#ifdef _WIN32
+#define real_path win_path
+#define own_path(o,n) win_exe(o)
+static int start_up(int al){ win_setup(al); return win_reserve(M,1ull<<32,RAM_SIZE); }
+#else
+#define real_path realpath
+static void own_path(char*o,u32 n){ _NSGetExecutablePath(o,&n); }
+static int start_up(int al){
+    void*p=mmap(M,1ull<<32,PROT_NONE,MAP_ANON|MAP_PRIVATE|MAP_NORESERVE|MAP_FIXED,-1,0); if(p!=M)return 0; mprotect(M,RAM_SIZE,PROT_READ|PROT_WRITE);
+    struct sigaction sa={.sa_sigaction=onsegv,.sa_flags=SA_SIGINFO|SA_ONSTACK}; static char ss[65536]; stack_t st={.ss_sp=ss,.ss_size=sizeof ss}; sigaltstack(&st,0); sigaction(SIGSEGV,&sa,0);sigaction(SIGBUS,&sa,0);sigaction(SIGILL,&sa,0);sigaction(SIGTRAP,&sa,0);
+    if(al){ signal(SIGALRM,SIG_DFL); struct sigaction s2={.sa_sigaction=onsegv,.sa_flags=SA_SIGINFO}; sigaction(SIGALRM,&s2,0); alarm((unsigned)al); }
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE,0); return 1; }       // it sleeps between steps and must wake on time
+#endif
 static void usage(void){ WARN("usage: %s --game DIR [--save DIR] [--image FILE] [--aspect W:H|screen] [--window WxH] [--log FILE] [--fps 60|original] [--fullscreen] [--mute] [--script FILE] [-v]\n",game_name); exit(1); }
-int main(int ac,char**av){ log_t0=now_ns(); static char exe[1024],image[1100]; u32 n=sizeof exe; _NSGetExecutablePath(exe,&n); char*sl=strrchr(exe,'/'); if(sl)*sl=0; snprintf(image,sizeof image,"%s/%s.bin",exe,game_name); if(access(image,R_OK))snprintf(image,sizeof image,"%s/../Resources/%s.bin",exe,game_name);
+int main(int ac,char**av){ log_t0=now_ns(); static char exe[1024],image[1100]; own_path(exe,sizeof exe); char*sl=strrchr(exe,'/'); if(sl)*sl=0; snprintf(image,sizeof image,"%s/%s.bin",exe,game_name); if(access(image,R_OK))snprintf(image,sizeof image,"%s/../Resources/%s.bin",exe,game_name);
     for(int i=1;i<ac;i++){ const char*a=av[i],*v=i+1<ac?av[i+1]:0;
         if(!strcmp(a,"-v"))verbose=1; else if(!strcmp(a,"--fullscreen"))opt_fullscreen=1; else if(!strcmp(a,"--mute"))opt_mute=1; else if(!v)usage();
-        else if(!strcmp(a,"--game")){ if(!realpath(v,game_dir)){perror(v);return 1;} i++; } else if(!strcmp(a,"--save")){ snprintf(save_dir,sizeof save_dir,"%s",v); i++; } else if(!strcmp(a,"--image")){ snprintf(image,sizeof image,"%s",v); i++; }
+        else if(!strcmp(a,"--game")){ if(!real_path(v,game_dir)){perror(v);return 1;} i++; } else if(!strcmp(a,"--save")){ snprintf(save_dir,sizeof save_dir,"%s",v); i++; } else if(!strcmp(a,"--image")){ snprintf(image,sizeof image,"%s",v); i++; }
         else if(!strcmp(a,"--aspect")){ double w,h; if(!strcmp(v,"screen")){ opt_aspect=0; opt_wide=1; i++; continue; } if(sscanf(v,"%lf:%lf",&w,&h)!=2||h<=0||w/h<1.2||w/h>4)usage(); opt_aspect=w/h; opt_wide=w/h>1.34; i++; } else if(!strcmp(a,"--fps")){ opt_fps60=atoi(v)>=60; i++; } else if(!strcmp(a,"--window")){ if(sscanf(v,"%dx%d",&opt_w,&opt_h)!=2||opt_w<320||opt_h<200)usage(); i++; } else if(!strcmp(a,"--log")){ if(!freopen(v,"w",stderr))return 1; setvbuf(stderr,0,_IOLBF,0); i++; } else if(!strcmp(a,"--script")){ script_path=v; i++; } else usage(); }
     if(!game_dir[0])usage(); if(!save_dir[0])snprintf(save_dir,sizeof save_dir,"%s/save",exe);
     for(char*q=save_dir+1;*q;q++)if(*q=='/'){*q=0;mkdir(save_dir,0755);*q='/';} mkdir(save_dir,0755);
-    void*p=mmap(M,1ull<<32,PROT_NONE,MAP_ANON|MAP_PRIVATE|MAP_NORESERVE|MAP_FIXED,-1,0); if(p!=M){WARN("cannot reserve guest memory\n");return 1;} mprotect(M,RAM_SIZE,PROT_READ|PROT_WRITE);
-    struct sigaction sa={.sa_sigaction=onsegv,.sa_flags=SA_SIGINFO|SA_ONSTACK}; static char ss[65536]; stack_t st={.ss_sp=ss,.ss_size=sizeof ss}; sigaltstack(&st,0); sigaction(SIGSEGV,&sa,0);sigaction(SIGBUS,&sa,0);sigaction(SIGILL,&sa,0);sigaction(SIGTRAP,&sa,0);
-    int al=getenv("SCR_ALARM")?atoi(getenv("SCR_ALARM")):0; if(al){ signal(SIGALRM,SIG_DFL); struct sigaction s2={.sa_sigaction=onsegv,.sa_flags=SA_SIGINFO}; sigaction(SIGALRM,&s2,0); alarm((unsigned)al); }
-    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE,0);       // it sleeps between steps and must wake on time
+    if(!start_up(getenv("SCR_ALARM")?atoi(getenv("SCR_ALARM")):0)){ WARN("cannot reserve guest memory\n"); return 1; }
     vid_init(); snd_init(); cd_init(); run(image); quit_game(0); }
 u32 dbg_reg(int i){ return c.r[i]; }

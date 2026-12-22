@@ -11,3 +11,7 @@ __pycache__/
 art/
 *.jpg
 *.icns
+win/sdl3/
+*.ico
+*.exe
+*.dll

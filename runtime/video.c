@@ -4,6 +4,7 @@
 #include "tween.h"
 #include "pad.h"
 #include <SDL3/SDL.h>
+#define SDL_MAIN_HANDLED        // main is in main.c, on Windows as well
 #include <SDL3/SDL_main.h>
 const u8*vid_pic; int vid_pw,vid_ph; float vid_pa;    // a picture in the game's colours that stands in for the VESA screen
 static SDL_Window*win; static u32 fb[1024*768]; static u64 t0; int mouse_dx,mouse_dy,mouse_btn,mouse_x=160,mouse_y=100; const char*script_path;
@@ -56,12 +57,21 @@ static u64 presented; u32 vid_frames; u64 vid_times[4096];
 int vid_native;          // the game shows its pictures itself (gpu frames): leave the VGA picture alone
 static int burst,bn; static char bname[160];       // tests: save so many pictures in a row
 void vid_present(void){ presented=now_ns(); vid_times[vid_frames++&4095]=presented; if(!vid_native){ if(vid_pic)show_pic(); else { render_fb(); gpu_image(fb,fbw,fbh,4/3.f,0); } } if(burst){ burst--; char f[200]; snprintf(f,sizeof f,"%s%03d.png",bname,bn++); u64 v=now_ns(); gpu_shot(f); clock_back(v); } gpu_show(vid_delay); vid_delay=0; }
+// what the pictures go to: a Metal layer, or the window itself for Direct3D
+#ifdef _WIN32
+#define SURFACE 0
+static void*surface_of(SDL_Window*w){ return SDL_GetPointerProperty(SDL_GetWindowProperties(w),SDL_PROP_WINDOW_WIN32_HWND_POINTER,0); }
+#else
+#define SURFACE SDL_WINDOW_METAL
+static void*surface_of(SDL_Window*w){ SDL_MetalView v=SDL_Metal_CreateView(w); return v?SDL_Metal_GetLayer(v):0; }
+#endif
 void vid_init(void){
+    if(script_path)SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"1");       // tests: a made-up controller, whatever has the keyboard
     SDL_SetMainReady(); if(!SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_GAMEPAD)){WARN("SDL: %s\n",SDL_GetError());exit(1);}
-    SDL_MetalView mv=0; const char*drv=SDL_GetCurrentVideoDriver();
-    if(drv&&strcmp(drv,"dummy")){ if(opt_aspect==0){ const SDL_DisplayMode*m=SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay()); opt_aspect=m&&m->h?(double)m->w/m->h:16/9.; if(opt_aspect>32/9.)opt_aspect=32/9.; opt_wide=opt_aspect>1.34; } int h=opt_h?opt_h:720,w=opt_w?opt_w:(int)(h*(opt_wide?opt_aspect:4/3.)); win=SDL_CreateWindow(game_title,w,h,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY|SDL_WINDOW_METAL|(opt_fullscreen?SDL_WINDOW_FULLSCREEN:0)); if(!win||!(mv=SDL_Metal_CreateView(win))){WARN("SDL: %s\n",SDL_GetError());exit(1);} { const SDL_DisplayMode*dm=SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win)); if(dm&&dm->refresh_rate>20)gpu_refresh(1./dm->refresh_rate); } SDL_HideCursor(); }
+    void*surface=0; const char*drv=SDL_GetCurrentVideoDriver();
+    if(drv&&strcmp(drv,"dummy")){ if(opt_aspect==0){ const SDL_DisplayMode*m=SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay()); opt_aspect=m&&m->h?(double)m->w/m->h:16/9.; if(opt_aspect>32/9.)opt_aspect=32/9.; opt_wide=opt_aspect>1.34; } int h=opt_h?opt_h:720,w=opt_w?opt_w:(int)(h*(opt_wide?opt_aspect:4/3.)); win=SDL_CreateWindow(game_title,w,h,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY|SURFACE|(opt_fullscreen?SDL_WINDOW_FULLSCREEN:0)); if(!win||!(surface=surface_of(win))){WARN("SDL: %s\n",SDL_GetError());exit(1);} { const SDL_DisplayMode*dm=SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win)); if(dm&&dm->refresh_rate>20)gpu_refresh(1./dm->refresh_rate); } SDL_HideCursor(); }
     if(opt_aspect==0)opt_aspect=16/9.;
-    if(!gpu_start(mv?SDL_Metal_GetLayer(mv):0)){WARN("no Metal\n");exit(1);}
+    if(!gpu_start(surface)){WARN("no graphics\n");exit(1);}
     t0=now_ns();
     if(script_path){ FILE*f=fopen(script_path,"r"); if(!f){perror(script_path);exit(1);} evs=calloc(8192,sizeof*evs); char l[300]; while(nev<8192&&fgets(l,sizeof l,f)) if(sscanf(l,"%u %7s %199[^\n]",&evs[nev].ms,evs[nev].cmd,evs[nev].arg)>=2)nev++; fclose(f); }
 }
@@ -85,6 +95,9 @@ void vid_tick(u64 t){
     static u64 next; if(t<next)return; next=t+4000000ull; run_script(t);
     SDL_Event e; while(SDL_PollEvent(&e)) switch(e.type){
         case SDL_EVENT_QUIT: quit_game(0);
+#ifdef _WIN32
+        case SDL_EVENT_WINDOW_FOCUS_GAINED: win_keys(1); break; case SDL_EVENT_WINDOW_FOCUS_LOST: win_keys(0); break;
+#endif
         case SDL_EVENT_KEY_DOWN: if(e.key.scancode==SDL_SCANCODE_RETURN&&(e.key.mod&(SDL_KMOD_ALT|SDL_KMOD_GUI))){ if(!e.key.repeat)SDL_SetWindowFullscreen(win,!(SDL_GetWindowFlags(win)&SDL_WINDOW_FULLSCREEN)); break; } if(!e.key.repeat&&!(e.key.mod&SDL_KMOD_GUI))key(e.key.scancode,1); break;
         case SDL_EVENT_KEY_UP: key(e.key.scancode,0); break;
         case SDL_EVENT_MOUSE_MOTION: mouse_dx+=(int)e.motion.xrel;mouse_dy+=(int)e.motion.yrel; mouse_x+=(int)e.motion.xrel; mouse_y+=(int)e.motion.yrel; mouse_x=mouse_x<0?0:mouse_x>639?639:mouse_x; mouse_y=mouse_y<0?0:mouse_y>479?479:mouse_y; break;

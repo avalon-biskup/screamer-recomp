@@ -1,0 +1,5 @@
+1 ICON "icon.ico"
+1 24 "app.manifest"
+101 RCDATA "../art/header-screamer1.jpg"
+102 RCDATA "../art/header-screamer2.jpg"
+103 RCDATA "../art/header-rally.jpg"

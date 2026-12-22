@@ -50,6 +50,19 @@ axis), and a car's parts (record +40: 20 bytes each, table, count, angles, offse
 off) stay hidden until the step's end. The two steps' object lists must both survive `tw_ready`. Late frames are left out, never squeezed in.
 `exact` (engine2.h) works out the corners of a part unrounded; the program puts them on whole columns and lines of 640 x 480.
 
+## Windows
+Same generated C, same runtime; what differs is in `runtime/port.h`, `runtime/win.c`, `runtime/gpu_d3d.cpp` (Direct3D 11, the twin of `gpu.m`:
+change both) and `win/` (launcher in Win32 and GDI+, the twin of `launcher/`). Made with GCC, which knows `musttail` as well.
+* longjmp: the compiler's own pair (`__builtin_setjmp`), as in the Wipeout port; functions that jump are never inlined.
+* The game thread draws into a deferred context; the immediate one is shared with the display thread under a lock. The display thread waits for
+  the swap chain before it takes the lock, so the game never waits for the display.
+* Shift changes gears, so Windows' Sticky Keys question is switched off while the game has the keyboard (`win_keys`) and put back after.
+* Tests: `WINE_TEST=DIR tests/run.sh ...` runs the Windows version in CrossOver's Wine, `tests/win_test.sh` the launcher and the package. The test
+  area has no screen and no sound (`tests/wine.sh`): Wine drops SDL_VIDEODRIVER and SDL_AUDIODRIVER, so those alone do NOT keep a run quiet.
+  `CX_GRAPHICS_BACKEND=wined3d` or `dxvk`; dxmt and d3dmetal need a real screen.
+* Checked 2026-12-22: the graphics calls of races recorded on the Mac, drawn by both renderers: 61 pictures, the same but for a few pixels at the
+  edges of cut-out textures. NOT checked: a real Windows PC, its display timing, sound by ear, a real controller.
+
 ## Speed
 Measured 2026-12-22 on an M4 Pro, races at 16:9 with `tests/perf.sh DIR` (drawing: one frame in between):
 Screamer 5.9 -> 2.7 ms, Screamer 2 1.35 -> 1.0, Rally 2.1 -> 1.4; processor 100% of a core -> about 30, 14 and 16%.

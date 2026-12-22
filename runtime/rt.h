@@ -3,7 +3,7 @@
 #include "game.h"
 #include <stdio.h>
 #include <stdlib.h>
-#include <setjmp.h>
+#include "port.h"
 #define RAM_SIZE 0x4000000u
 #define PSP_LIN 0x1000u
 #define ENV_LIN 0x2000u

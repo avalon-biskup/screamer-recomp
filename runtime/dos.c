@@ -35,7 +35,6 @@ void dos_init(void){
 }
 // Files. C: is the game's folder, never written to, with everything the game writes in the save folder on top. D: is the
 // data track of the CD image, with the game's folder behind it.
-#define O_BINARY 0
 static struct { int used,fd; u32 lba,size,pos; } fl[64];     // fd<0: file on the CD image
 static void norm(u32 a,char*o,int*drv){ // -> "/A/B"
     char in[260]; int n=0; while(n<258&&r8(a+(u32)n)){in[n]=(char)r8(a+(u32)n);n++;} in[n]=0; char*p=in; int d=curdrv; if(in[0]&&in[1]==':'){d=(toupper(in[0])-'A')&3;p+=2;}
@@ -55,11 +54,11 @@ static int isfile(int fd){ struct stat s; return fd>=0&&!fstat(fd,&s)&&!S_ISDIR(
 static int alloc(void){ for(int h=5;h<64;h++)if(!fl[h].used)return h; return -1; }
 static void opn(int mode,int create){
     char n[600],p[1700]; int d; norm(c.r[EDX],n,&d); int fd=-1,h=alloc(); u32 lba=0,size=0; if(h<0){err(4);return;} savep(n,p);
-    if(create){ if(d==3){err(5);return;} mkparents(p); fd=open(p,O_RDWR|O_CREAT|O_TRUNC,0644); }
-    else { fd=open(p,O_RDWR); if(!isfile(fd)){ if(fd>=0)close(fd); fd=-1; }
+    if(create){ if(d==3){err(5);return;} mkparents(p); fd=open(p,O_RDWR|O_CREAT|O_TRUNC|O_BINARY,0644); }
+    else { fd=open(p,O_RDWR|O_BINARY); if(!isfile(fd)){ if(fd>=0)close(fd); fd=-1; }
         if(fd<0&&d==3&&iso_find(n,&lba,&size)){ LOG("open %d:%s on CD, %u bytes\n",d,n,size); fl[h]=(__typeof__(fl[0])){1,-1,lba,size,0}; c.r[EAX]=(u32)h; ok(); return; }
-        if(fd<0){ char g[1700]; gamep(n,g); if(mode&3&&!access(g,R_OK)){ int a=open(g,O_RDONLY); if(isfile(a)){ mkparents(p); fd=open(p,O_RDWR|O_CREAT|O_TRUNC,0644); char b[65536]; ssize_t k; while(fd>=0&&(k=read(a,b,sizeof b))>0)if(write(fd,b,(size_t)k)!=k)break; if(fd>=0)lseek(fd,0,SEEK_SET); } if(a>=0)close(a); }
-            else { fd=open(g,O_RDONLY); if(!isfile(fd)){ if(fd>=0)close(fd); fd=-1; } } } }
+        if(fd<0){ char g[1700]; gamep(n,g); if(mode&3&&!access(g,R_OK)){ int a=open(g,O_RDONLY|O_BINARY); if(isfile(a)){ mkparents(p); fd=open(p,O_RDWR|O_CREAT|O_TRUNC|O_BINARY,0644); char b[65536]; ssize_t k; while(fd>=0&&(k=read(a,b,sizeof b))>0)if(write(fd,b,(size_t)k)!=k)break; if(fd>=0)lseek(fd,0,SEEK_SET); } if(a>=0)close(a); }
+            else { fd=open(g,O_RDONLY|O_BINARY); if(!isfile(fd)){ if(fd>=0)close(fd); fd=-1; } } } }
     LOG("open %d:%s mode %x -> %d\n",d,n,mode,fd<0?-1:h); if(fd<0){err(2);return;} fl[h]=(__typeof__(fl[0])){1,fd,0,0,0}; c.r[EAX]=(u32)h; ok(); }
 static int fdn(int h){ return h>=5&&h<64&&fl[h].used; }
 static long rdf(int h,u32 to,u32 n){ if(to>RAM_SIZE||n>RAM_SIZE-to)return -1; if(fl[h].fd>=0)return read(fl[h].fd,M+to,n); u32 k=fl[h].size>fl[h].pos?fl[h].size-fl[h].pos:0; if(n>k)n=k; if(!iso_read(fl[h].lba,fl[h].pos,M+to,n))return -1; fl[h].pos+=n; return n; }

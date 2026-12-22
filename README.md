@@ -1,6 +1,6 @@
-# Screamer, Screamer 2 and Screamer Rally for macOS
+# Screamer, Screamer 2 and Screamer Rally for macOS and Windows
 
-Native Apple Silicon versions of the three DOS racing games, made by static recompilation: the programs in your own copies are
+Native versions for Apple Silicon and 64-bit Windows of the three DOS racing games, made by static recompilation: the programs in your own copies are
 translated to C and compiled, and a small runtime stands in for DOS, the sound card, the CD drive and the 3dfx card.
 
 * **Launcher** with a choice of game, window or full screen, window shape and size.
@@ -42,6 +42,12 @@ in the folder that `SCREAMER_GAMES` names (without it: `../../../RECOMP/_DISCS`)
     ./app.sh DEST       # put Screamer.app together
 
 `gen/`, `build/`, `art/` and the app contain code and pictures from the games: private, never to be shared.
+
+## Windows
+`./win.sh DEST` makes `Screamer for Windows` and a zip of it on the Mac: `Screamer.exe` (the launcher) and `program/` with the games, for 64-bit
+Windows 10 (1903 or later) and 11. It needs Homebrew's `mingw-w64` and the `x86_64-w64-mingw32` folder of SDL3's MinGW package as `win/sdl3`.
+Game folders are found beside `Screamer.exe` or chosen in the launcher. Settings, saves and the log go to `%APPDATA%\Screamer`;
+Alt+Enter is full screen. The folder is as private as the app.
 
 ## Thanks
 [ScreamerRally-Recomp](https://github.com/Rick-Barber/ScreamerRally-Recomp) (GPL-3.0) was the guide for the engine's object and camera
