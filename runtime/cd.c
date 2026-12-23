@@ -12,10 +12,12 @@ static int dataoff=16;         // of the user data in a raw sector: 16 in mode 1
 static int cue(const char*path){
     FILE*f=fopen(path,"r"); if(!f)return 0; char l[600],ty[32],img[1200]=""; int n,mm,ss,ff,pre=0; ntrk=0;
     while(fgets(l,sizeof l,f)){ char*q=l; while(*q==' '||*q=='\t')q++;
-        if(!strncmp(q,"FILE",4)&&(q=strchr(q,'"'))){ char*e=strchr(q+1,'"'); if(!e)break; *e=0; char*b=strrchr(q+1,'\\'); b=b?b+1:q+1; char*s=strrchr(path,'/'); snprintf(img,sizeof img,"%.*s/%s",(int)(s-path),path,b); }
+        if(!strncmp(q,"FILE",4)&&(q=strchr(q,'"'))){ char*e=strchr(q+1,'"'); if(!e)break; *e=0; const char*b=strrchr(q+1,'\\'); b=b?b+1:q+1; const char*s=strrchr(path,'/'); snprintf(img,sizeof img,"%.*s/%s",(int)(s-path),path,b); }
         else if(sscanf(q,"TRACK %d %31s",&n,ty)==2&&n>0&&n<99){ntrk=n;trk[n].audio=!strcmp(ty,"AUDIO");if(strstr(ty,"MODE2"))dataoff=24;} else if(sscanf(q,"PREGAP %d:%d:%d",&mm,&ss,&ff)==3)pre+=(mm*60+ss)*75+ff;
         else if(sscanf(q,"INDEX %d %d:%d:%d",&n,&mm,&ss,&ff)==4&&n==1){trk[ntrk].lba=(mm*60+ss)*75+ff+pre;trk[ntrk].file=(mm*60+ss)*75+ff;} }
-    fclose(f); if(!ntrk||!img[0])return 0; bin=fopen(img,"rb"); if(!bin)return 0; fseeko(bin,0,SEEK_END); int fs=(int)(ftello(bin)/2352); leadout=fs+pre;
+    fclose(f); if(!ntrk||!img[0])return 0; bin=fopen(img,"rb");
+    if(!bin){ char*b=strrchr(img,'/'); *b=0; DIR*D=opendir(img); *b='/'; struct dirent*e; while(D&&(e=readdir(D)))if(!strcasecmp(e->d_name,b+1)){ strcpy(b+1,e->d_name); bin=fopen(img,"rb"); break; } if(D)closedir(D); }   // Rally's sheet says CD.BIN, the file is CD.bin: not the same on Linux
+    if(!bin)return 0; fseeko(bin,0,SEEK_END); int fs=(int)(ftello(bin)/2352); leadout=fs+pre;
     u8 h[16]; fseeko(bin,16*2352,SEEK_SET); if(fread(h,1,16,bin)==16)dataoff=h[15]==2?24:16; LOG("CD: %s, %d tracks, lead-out %d, data at %d\n",img,ntrk,leadout,dataoff); return 1; }
 void cd_init(void){
     DIR*D=opendir(game_dir); struct dirent*e; char p[1400]; while(D&&(e=readdir(D))){ const char*x=strrchr(e->d_name,'.'); struct stat s; snprintf(p,sizeof p,"%s/%s",game_dir,e->d_name);

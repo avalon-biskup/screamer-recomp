@@ -1,6 +1,6 @@
-# Screamer, Screamer 2 and Screamer Rally for macOS and Windows
+# Screamer, Screamer 2 and Screamer Rally for macOS, Windows and Linux
 
-Native versions for Apple Silicon and 64-bit Windows of the three DOS racing games, made by static recompilation: the programs in your own copies are
+Native versions for Apple Silicon, 64-bit Windows and 64-bit Linux of the three DOS racing games, made by static recompilation: the programs in your own copies are
 translated to C and compiled, and a small runtime stands in for DOS, the sound card, the CD drive and the 3dfx card.
 
 * **Launcher** with a choice of game, window or full screen, window shape and size.
@@ -48,6 +48,13 @@ in the folder that `SCREAMER_GAMES` names (without it: `../../../RECOMP/_DISCS`)
 Windows 10 (1903 or later) and 11. It needs Homebrew's `mingw-w64` and the `x86_64-w64-mingw32` folder of SDL3's MinGW package as `win/sdl3`.
 Game folders are found beside `Screamer.exe` or chosen in the launcher. Settings, saves and the log go to `%APPDATA%\Screamer`;
 Alt+Enter is full screen. The folder is as private as the app.
+
+## Linux
+`./linux.sh DEST` makes `Screamer-x86_64.AppImage` on the Mac: one file for Ubuntu 26.04 (64-bit Intel or AMD) that needs nothing installed. Copy it to the PC, allow it to run
+(right-click, Properties, "Executable as Program", or `chmod +x`) and open it. Game folders are found beside the file or chosen in the launcher; file names may be in
+capitals or not. Settings, saves and the log are in `~/.local/share/Screamer`; Alt+Enter is full screen. It uses the graphics driver that Ubuntu has (OpenGL 3.3).
+If it can't start itself, `./Screamer-x86_64.AppImage --appimage-extract-and-run` does without the system's FUSE. The file is as private as the app.
+Building needs Homebrew's `llvm@18`, `lld` and `squashfs`, and once `linux/setup.sh` (Docker) for Ubuntu's headers and SDL3.
 
 ## Thanks
 [ScreamerRally-Recomp](https://github.com/Rick-Barber/ScreamerRally-Recomp) (GPL-3.0) was the guide for the engine's object and camera

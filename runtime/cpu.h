@@ -21,7 +21,7 @@ struct fent { u32 addr; void (*fn)(void); };
 struct patch { u32 addr; u8 size; u16 bytes; };
 struct module { const struct fent*f; int n; u32 base, end, entry, esp; const struct patch*patched; const u32*insn; int ninsn; const u32(*obj)[2]; int nobj; }; extern const struct module mod;
 #define BIAS 0x400000u        // run-time address = link address + BIAS
-void poll(void); void dispatch(u32 addr); void badret(u32 want); void do_int(int n);
+void run_irqs(void); void dispatch(u32 addr); void badret(u32 want); void do_int(int n);
 u32 io_in(u32 port, int sz); void io_out(u32 port, u32 v, int sz); void setseg(int s, u16 v); void hlt(void); void div_error(u32 addr);
 void step(u32 addr); void interp(u32 addr); void interp_eip(void);      // interp.c: one instruction; until it returns
 #define INL static inline __attribute__((always_inline))
@@ -34,7 +34,7 @@ double rf80(u32 a); void wf80(u32 a, double v); void fsave(u32 a); void frstor(u
 #define WL(i,v) (c.r[i]=(c.r[i]&0xffffff00u)|(u8)(v))
 #define WH(i,v) (c.r[i]=(c.r[i]&0xffff00ffu)|((u32)(u8)(v)<<8))
 #define PAR(x) (!(__builtin_popcount(x)&1))
-#define POLL() do{if(__builtin_expect(--budget<0,0))poll();}while(0)
+#define POLL() do{if(__builtin_expect(--budget<0,0))run_irqs();}while(0)
 #define POLL_IF() POLL()
 #define ENTER(a) (c.trace[c.ti++&255]=(a))
 #define CALL(f,nx) do{c.r[4]-=4;w32(c.r[4],nx);f();if(__builtin_expect(c.eip!=(nx),0))badret(nx);}while(0)

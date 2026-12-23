@@ -63,6 +63,24 @@ change both) and `win/` (launcher in Win32 and GDI+, the twin of `launcher/`). M
 * Checked 2026-12-22: the graphics calls of races recorded on the Mac, drawn by both renderers: 61 pictures, the same but for a few pixels at the
   edges of cut-out textures. NOT checked: a real Windows PC, its display timing, sound by ear, a real controller.
 
+Screamer's road drawing now and then divides wrongly (`divide error`, the result is 0) and then reads a texture far past the end of memory. DOS didn't mind; `stray` (main.c)
+puts empty memory there and notes it in the log. Until 2026-12-23 this ended the game in some runs of the intro. Script command `stray 0` does it on purpose.
+
+## Linux
+Same generated C, same runtime; what differs is in `runtime/port.h`, `runtime/gpu_gl.c` (OpenGL 3.3, the third twin of `gpu.m`: change all three) and `linux/` (a
+launcher that draws itself with stb_truetype, the twin of `win/`). Compiled on the Mac with clang against Ubuntu 26.04's own headers (`linux/sysroot`), so it wants
+glibc 2.43 or later. SDL3 is inside the programs and opens Wayland, X11, PipeWire... when it runs; `linux.sh` stops if a program needs more than the C library.
+* No global name of ours may be one of the C library's: ours would replace it for SDL and Mesa too (`poll` is now `run_irqs`). `linux.sh` checks.
+* Upper and lower case differ on Linux disks and not on the Mac's, nor in the folders Docker shares from it: test names on the container's own disk (`linux_desktop.sh` does).
+* Two GL contexts that share textures: the game's and the display thread's; fences keep the order. SDL takes a context away when it is given no window, without
+  an error (all pictures black), so the game's has a hidden window of its own.
+* GNOME draws no title bar for Wayland programs: libdecor does if it is there, else the launcher picks X11 (`title_bars`).
+* Tests: `tests/linux.sh` (Ubuntu 26.04 in Docker without screen or sound), `LINUX_TEST=DIR tests/run.sh ...`, `tests/linux_test.sh NAME` (the AppImage on a hidden X11 desktop),
+  `tests/launcher_test_linux.cpp`. Graphics there are Mesa's software driver under Rosetta: slow (`SCR_LINES=480`), no measure of a PC. Rosetta refuses the
+  AppImage mark in the file's header ("Exec format error"); the test clears it in its copy.
+* Checked 2026-12-23: the 61 recorded pictures against the Mac's: 0.1 % of pixels differ, at the edges of cut-out textures. NOT checked: a real Ubuntu PC and graphics card,
+  Wayland, display timing, sound by ear, a real controller.
+
 ## Speed
 Measured 2026-12-22 on an M4 Pro, races at 16:9 with `tests/perf.sh DIR` (drawing: one frame in between):
 Screamer 5.9 -> 2.7 ms, Screamer 2 1.35 -> 1.0, Rally 2.1 -> 1.4; processor 100% of a core -> about 30, 14 and 16%.

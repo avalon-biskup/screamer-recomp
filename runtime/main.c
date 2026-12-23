@@ -7,7 +7,11 @@
 #include <signal.h>
 #include <sys/mman.h>
 #include <execinfo.h>
+#ifdef __APPLE__
 #include <mach-o/dyld.h>
+#else
+#include <sys/prctl.h>
+#endif
 #endif
 u64 log_t0; cpu_t c; int budget, verbose; char game_dir[1024], save_dir[1024]; int opt_wide=1, opt_fps60=1, opt_mute, opt_fullscreen; double opt_aspect=16./9;
 static void (**ftab)(void); static jb_t exitjb; static u8*orig;
@@ -27,15 +31,19 @@ static void win_stack(void){ void*b[40]; int n=backtrace(b,40); backtrace_symbol
 static void dump(void){
     WARN("eax=%08x ebx=%08x ecx=%08x edx=%08x esi=%08x edi=%08x ebp=%08x esp=%08x eip=%08x ds=%x es=%x fs=%x gs=%x\n",c.r[0],c.r[3],c.r[1],c.r[2],c.r[6],c.r[7],c.r[5],c.r[4],c.eip,c.sb[DS],c.sb[ES],c.sb[FS],c.sb[GS]);
     WARN("recent functions (latest last, link addresses):"); for(int i=40;i>0;i--) WARN(" %x",c.trace[(c.ti-(u32)i)&255]); WARN("\nstack:"); for(u32 i=0;i<24;i++){ u32 a=c.r[4]+i*4; if(a<RAM_SIZE-4)WARN(" %x",r32(a)); } WARN("\n"); }
+// Past the end of memory: a DOS PC gave junk and went on. Screamer's road drawing reads there after a division that went wrong (a sliver of road; seen in about every third run of its intro),
+// so the place gets empty memory. Not without end: a program that has lost its way is still stopped.
+int stray(u64 a,int(*open_page)(void*,size_t)){ static int n; if(a<RAM_SIZE||a>=1ull<<32||n>=2000)return 0; if(n++<10)WARN("stray access at %llx\n",(unsigned long long)a); return open_page(M+(a&~0xffffull),65536); }
 void crash(const char*why){ static int in; if(in++)_exit(3); WARN("CRASH: %s\n",why);
 #ifdef _WIN32
     win_keys(0);
 #endif
     dump(); win_stack(); fflush(0); _exit(3); }
 void div_error(u32 a){ static int n; if(n++<20) WARN("divide error at %x (eax=%x edx=%x)\n",a-BIAS,c.r[0],c.r[2]); c.r[0]=0; }
-void hlt(void){ nap_ns(300000); budget=0; poll(); }
+void hlt(void){ nap_ns(300000); budget=0; run_irqs(); }
 #ifndef _WIN32
-static void onsegv(int s,siginfo_t*si,void*u){ (void)u; char t[100]; snprintf(t,sizeof t,"signal %d, guest address %llx",s,(unsigned long long)((u64)si->si_addr-(u64)M)); crash(t); }
+static int open_page(void*p,size_t n){ return !mprotect(p,n,PROT_READ|PROT_WRITE); }
+static void onsegv(int s,siginfo_t*si,void*u){ (void)u; if((s==SIGSEGV||s==SIGBUS)&&stray((u64)si->si_addr-(u64)M,open_page))return; char t[100]; snprintf(t,sizeof t,"signal %d, guest address %llx",s,(unsigned long long)((u64)si->si_addr-(u64)M)); crash(t); }
 #endif
 
 // --- interrupts ---------------------------------------------------------
@@ -69,7 +77,7 @@ static void deliver(int vec){
     c.r[4]-=12; w32(c.r[4]+8,fl); w32(c.r[4]+4,c.seg[CS]); w32(c.r[4],magic); c.iff=0; int d=irqd++;
     if(!SETJMP(irqjb[d])){ setseg(CS,pmvec[vec].sel); dispatch(pmvec[vec].off+c.sb[CS]); if(c.eip!=magic) badret(magic); }
     irqd=d; setseg(CS,cs); if(c.r[4]!=sp) WARN("irq %x: stack %x -> %x\n",vec,sp,c.r[4]); }
-void poll(void){
+void run_irqs(void){
     static u64 last; budget=400; u64 t=now_ns(); if(t-last>20000){ last=t; hw_tick(t); }
     int n; for(int k=0;k<4&&c.iff&&(n=pic_next())>=0;k++) deliver(n<8?8+n:0x70+n-8); }
 void call_guest(u32 link){ c.r[4]-=4; w32(c.r[4],0xfffe0000u); dispatch(link+BIAS); if(c.eip!=0xfffe0000u)badret(0xfffe0000u); }
@@ -111,12 +119,18 @@ static void run(const char*image){
 static int start_up(int al){ win_setup(al); return win_reserve(M,1ull<<32,RAM_SIZE); }
 #else
 #define real_path realpath
+#ifdef __APPLE__
 static void own_path(char*o,u32 n){ _NSGetExecutablePath(o,&n); }
+static void on_time(void){ pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE,0); }
+#else
+static void own_path(char*o,u32 n){ ssize_t k=readlink("/proc/self/exe",o,n-1); o[k<0?0:k]=0; }
+static void on_time(void){ prctl(PR_SET_TIMERSLACK,1000ul); }
+#endif
 static int start_up(int al){
     void*p=mmap(M,1ull<<32,PROT_NONE,MAP_ANON|MAP_PRIVATE|MAP_NORESERVE|MAP_FIXED,-1,0); if(p!=M)return 0; mprotect(M,RAM_SIZE,PROT_READ|PROT_WRITE);
     struct sigaction sa={.sa_sigaction=onsegv,.sa_flags=SA_SIGINFO|SA_ONSTACK}; static char ss[65536]; stack_t st={.ss_sp=ss,.ss_size=sizeof ss}; sigaltstack(&st,0); sigaction(SIGSEGV,&sa,0);sigaction(SIGBUS,&sa,0);sigaction(SIGILL,&sa,0);sigaction(SIGTRAP,&sa,0);
     if(al){ signal(SIGALRM,SIG_DFL); struct sigaction s2={.sa_sigaction=onsegv,.sa_flags=SA_SIGINFO}; sigaction(SIGALRM,&s2,0); alarm((unsigned)al); }
-    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE,0); return 1; }       // it sleeps between steps and must wake on time
+    on_time(); return 1; }       // it sleeps between steps and must wake on time
 #endif
 static void usage(void){ WARN("usage: %s --game DIR [--save DIR] [--image FILE] [--aspect W:H|screen] [--window WxH] [--log FILE] [--fps 60|original] [--fullscreen] [--mute] [--script FILE] [-v]\n",game_name); exit(1); }
 int main(int ac,char**av){ log_t0=now_ns(); static char exe[1024],image[1100]; own_path(exe,sizeof exe); char*sl=strrchr(exe,'/'); if(sl)*sl=0; snprintf(image,sizeof image,"%s/%s.bin",exe,game_name); if(access(image,R_OK))snprintf(image,sizeof image,"%s/../Resources/%s.bin",exe,game_name);

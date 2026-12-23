@@ -16,7 +16,7 @@ INL void hot_save(const struct hot*h){ for(int i=0;i<8;i++)c.r[i]=h->r[i];
 #undef X
 }
 INL void hot_ret(struct hot*h,u32 n){ u32 e=r32(h->r[4]); h->r[4]+=n; hot_save(h); c.eip=e; }
-__attribute__((noinline,cold)) static void hot_poll(struct hot*h){ hot_save(h); poll(); hot_load(h); }
+__attribute__((noinline,cold)) static void hot_poll(struct hot*h){ hot_save(h); run_irqs(); hot_load(h); }
 __attribute__((noinline,cold)) static void hot_div(struct hot*h,u32 at){ hot_save(h); div_error(at); hot_load(h); }
 #define HOT() struct hot c; hot_load(&c)
 // (the slow ways out work on another copy: the address of `c` itself never leaves the function)

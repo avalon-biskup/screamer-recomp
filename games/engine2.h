@@ -60,7 +60,7 @@ static void again(int n){ struct view*v=&vw[n]; cpu_t s=c; w32(PICTURE,v->pic); 
 static void draw(void){ int h=hud,p=painted; u32 w=wx; glide_replay(again); wx=w; hud=h; painted=p; }
 static void present(void){ gpu_swap(); vid_present(); }
 int game_script(const char*cmd,const char*arg){ if(!strcmp(cmd,"glide")){ glide_stats(); return 1; } if(!strcmp(cmd,"exact")){ opt_exact=atoi(arg); WARN("corners: %u unrounded, %u as they were\n",nexact,nround); nexact=nround=0; return 1; } if(!strcmp(cmd,"frame")){ tr=atoi(arg); return 1; } return 0; }
-void glide_opened(void){ ext=opt_wide?(float)(240*opt_aspect-320):0; if(ext<0)ext=0; want=(u32)ceilf(ext); glide_view(ext,1440); }
+void glide_opened(void){ ext=opt_wide?(float)(240*opt_aspect-320):0; if(ext<0)ext=0; want=(u32)ceilf(ext); const char*l=getenv("SCR_LINES"); glide_view(ext,l?atoi(l):1440); }      // (tests: a lower picture for a computer without a graphics chip)
 void glide_swap(void){
     if(painted&&ext>0){ static u32 black[1024*480]; int n=(int)ceilf(ext); if(!black[0])for(int i=0;i<1024*480;i++)black[i]=0xff000000; glide_px(-n,0,n,480,black,0); glide_px(640,0,n,480,black,0); }
     painted=hud=0; dash=999; int ok=0;

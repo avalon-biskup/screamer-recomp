@@ -74,7 +74,7 @@ static void fpu(int o){
 #define CB c.sb[CS]
 static void call_to(u32 t,u32 nx){ u32 r=nx-CB; push(r,4); dispatch(t+CB); if(c.eip!=r)badret(r); ip=nx; }
 static void call_far(u32 off,u32 sel,u32 nx){ u32 r=nx-CB; push(c.seg[CS],4); push(r,4); setseg(CS,(u16)sel); dispatch(off+CB); if(c.eip!=r)badret(r); ip=nx; }
-static void poll_ip(void){ u32 s=ip; budget=0; poll(); ip=s; }
+static void poll_ip(void){ u32 s=ip; budget=0; run_irqs(); ip=s; }
 // Execute one instruction at ip. Returns 1 when the interpreted function is finished (return or jump into recompiled code).
 static int one(void){
     u32 at=ip; os=4; rep=0; sg=-1; int as=0; u8 b;
@@ -142,6 +142,6 @@ static int one(void){
         case 0x20: modrm(as); c.r[rm]=0x31; return 0; case 0x22: modrm(as); return 0; case 0xa2: c.r[EAX]=0; return 0; } break;
     }
     WARN("interpreter: opcode %02x at %x (%02x %02x %02x %02x %02x %02x)\n",b,at,r8(at),r8(at+1),r8(at+2),r8(at+3),r8(at+4),r8(at+5)); crash("unknown instruction"); return 1; }
-void interp(u32 a){ ip=a; for(;;){ if(__builtin_expect((budget-=2)<0,0)){ u32 s=ip; poll(); ip=s; } if(one())return; } }
+void interp(u32 a){ ip=a; for(;;){ if(__builtin_expect((budget-=2)<0,0)){ u32 s=ip; run_irqs(); ip=s; } if(one())return; } }
 void interp_eip(void){ interp(c.eip+CB); }
 void step(u32 a){ u32 s=ip; ip=a; one(); ip=s; }

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Screamer
+Comment=Screamer, Screamer 2 and Screamer Rally, from your own copies of the games
+Exec=screamer
+Icon=screamer
+Categories=Game;SportsGame;
+Terminal=false
+StartupWMClass=screamer

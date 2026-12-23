@@ -16,7 +16,8 @@ int win_reserve(void*at,u64 size,u64 commit){ return VirtualAlloc(at,size,MEM_RE
 char*win_path(const char*in,char out[1024]){ if(!_fullpath(out,in,1024))return 0; for(char*q=out;*q;q++)if(*q=='\\')*q='/'; size_t n=strlen(out); if(n>3&&out[n-1]=='/')out[n-1]=0; return out; }
 void win_exe(char out[1024]){ char t[1024]; DWORD k=GetModuleFileNameA(0,t,sizeof t); if(!k||k>=sizeof t||!win_path(t,out))*out=0; }
 void win_stack(void){ void*b[40]; int n=CaptureStackBackTrace(0,40,b,0); char*m=(char*)GetModuleHandleA(0); WARN("program at %p, calls (offsets):",(void*)m); for(int i=0;i<n;i++)WARN(" %llx",(unsigned long long)((char*)b[i]-m)); WARN("\n"); }
-static LONG WINAPI fault(EXCEPTION_POINTERS*e){ EXCEPTION_RECORD*r=e->ExceptionRecord; char t[160]; snprintf(t,sizeof t,"exception %lx at program offset %llx, guest address %llx",r->ExceptionCode,(unsigned long long)((char*)r->ExceptionAddress-(char*)GetModuleHandleA(0)),
+static int open_page(void*p,size_t n){ return VirtualAlloc(p,n,MEM_COMMIT,PAGE_READWRITE)!=0; }
+static LONG WINAPI fault(EXCEPTION_POINTERS*e){ EXCEPTION_RECORD*r=e->ExceptionRecord; if(r->ExceptionCode==EXCEPTION_ACCESS_VIOLATION&&r->NumberParameters>1&&stray(r->ExceptionInformation[1]-(u64)M,open_page))return EXCEPTION_CONTINUE_EXECUTION; char t[160]; snprintf(t,sizeof t,"exception %lx at program offset %llx, guest address %llx",r->ExceptionCode,(unsigned long long)((char*)r->ExceptionAddress-(char*)GetModuleHandleA(0)),
     r->NumberParameters>1?(unsigned long long)(r->ExceptionInformation[1]-(u64)M):0ull); crash(t); }
 static DWORD WINAPI watchdog(void*s){ Sleep((DWORD)(size_t)s*1000); crash("alarm"); }
 void win_setup(int alarm_s){ SetUnhandledExceptionFilter(fault); timeBeginPeriod(1); SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_HIGHEST); if(alarm_s)CloseHandle(CreateThread(0,0,watchdog,(void*)(size_t)alarm_s,0,0)); }

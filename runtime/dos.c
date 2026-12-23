@@ -65,13 +65,13 @@ static long rdf(int h,u32 to,u32 n){ if(to>RAM_SIZE||n>RAM_SIZE-to)return -1; if
 static long skf(int h,s32 o,int w){ if(fl[h].fd>=0)return lseek(fl[h].fd,o,w); s64 p=(w==0?0:w==1?(s64)fl[h].pos:(s64)fl[h].size)+o; if(p<0)return -1; fl[h].pos=(u32)p; return (long)p; }
 static int wildmatch(const char*p,const char*n){ if(!*p)return !*n; if(*p=='*'){ for(;;){ if(wildmatch(p+1,n))return 1; if(!*n)return 0; n++; } } return *n&&(*p=='?'||toupper((u8)*p)==toupper((u8)*n))&&wildmatch(p+1,n+1); }
 static struct { char n[16]; u32 size; int dir; } fnd[512]; static int fcnt,fidx; static char fpat[64];
-static void fadd(const char*n,u32 size,int dir){ if(n[0]=='.'||strlen(n)>12||fcnt>=512||!wildmatch(fpat,n))return; for(int i=0;i<fcnt;i++)if(!strcasecmp(fnd[i].n,n))return; strcpy(fnd[fcnt].n,n); for(char*q=fnd[fcnt].n;*q;q++)*q=(char)toupper(*q); fnd[fcnt].size=size; fnd[fcnt++].dir=dir; }
+static void found(const char*n,u32 size,int dir){ if(n[0]=='.'||strlen(n)>12||fcnt>=512||!wildmatch(fpat,n))return; for(int i=0;i<fcnt;i++)if(!strcasecmp(fnd[i].n,n))return; strcpy(fnd[fcnt].n,n); for(char*q=fnd[fcnt].n;*q;q++)*q=(char)toupper(*q); fnd[fcnt].size=size; fnd[fcnt++].dir=dir; }
 static void findnext(void){ if(fidx>=fcnt){err(18);return;} w8(dta+0x15,fnd[fidx].dir?0x10:0x20); w16(dta+0x16,0);w16(dta+0x18,0x1f21); w32(dta+0x1a,fnd[fidx].size); memcpy(M+dta+0x1e,fnd[fidx].n,13); fidx++; ok(); }
 static void findfirst(void){
     char n[600]; int d; norm(c.r[EDX],n,&d); fcnt=fidx=0; if(CX==8){ strcpy(fnd[0].n,"SCREAMER"); fnd[0].size=0; fnd[0].dir=0; fcnt=1; findnext(); return; }
     char*sl=strrchr(n,'/'); if(!sl){err(18);return;} *sl=0; snprintf(fpat,sizeof fpat,"%s",!strcmp(sl+1,"*.*")?"*":sl+1);
-    if(d==3)iso_list(n,fadd);
-    for(int k=0;k<2;k++){ char p[1700]; if(k)gamep(n,p);else savep(n,p); DIR*D=opendir(p); if(!D)continue; struct dirent*e; while((e=readdir(D))){ char q[2800]; struct stat s; snprintf(q,sizeof q,"%s/%s",p,e->d_name); if(!stat(q,&s))fadd(e->d_name,(u32)s.st_size,S_ISDIR(s.st_mode)); } closedir(D); }
+    if(d==3)iso_list(n,found);
+    for(int k=0;k<2;k++){ char p[1700]; if(k)gamep(n,p);else savep(n,p); DIR*D=opendir(p); if(!D)continue; struct dirent*e; while((e=readdir(D))){ char q[2800]; struct stat s; snprintf(q,sizeof q,"%s/%s",p,e->d_name); if(!stat(q,&s))found(e->d_name,(u32)s.st_size,S_ISDIR(s.st_mode)); } closedir(D); }
     LOG("findfirst %d:%s/%s -> %d\n",d,n,fpat,fcnt); findnext(); }
 static int statf(const char*n,int d,struct stat*s){ char p[1700]; savep(n,p); if(!stat(p,s))return 1; u32 l,z; if(d==3&&iso_find(n,&l,&z)){ memset(s,0,sizeof*s); s->st_mode=z==~0u?S_IFDIR:S_IFREG; s->st_size=z; return 1; } gamep(n,p); return !stat(p,s); }
 static void conout(int ch){ static char l[200]; static int k; if(ch=='\n'||k>198){ l[k]=0; WARN("console: %s\n",l); k=0; } else if(ch!='\r')l[k++]=(char)ch; }

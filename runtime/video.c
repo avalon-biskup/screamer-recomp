@@ -57,10 +57,15 @@ static u64 presented; u32 vid_frames; u64 vid_times[4096];
 int vid_native;          // the game shows its pictures itself (gpu frames): leave the VGA picture alone
 static int burst,bn; static char bname[160];       // tests: save so many pictures in a row
 void vid_present(void){ presented=now_ns(); vid_times[vid_frames++&4095]=presented; if(!vid_native){ if(vid_pic)show_pic(); else { render_fb(); gpu_image(fb,fbw,fbh,4/3.f,0); } } if(burst){ burst--; char f[200]; snprintf(f,sizeof f,"%s%03d.png",bname,bn++); u64 v=now_ns(); gpu_shot(f); clock_back(v); } gpu_show(vid_delay); vid_delay=0; }
-// what the pictures go to: a Metal layer, or the window itself for Direct3D
+// what the pictures go to: a Metal layer, or the window itself for Direct3D and OpenGL
 #ifdef _WIN32
 #define SURFACE 0
 static void*surface_of(SDL_Window*w){ return SDL_GetPointerProperty(SDL_GetWindowProperties(w),SDL_PROP_WINDOW_WIN32_HWND_POINTER,0); }
+#elif defined __linux__
+#include "../linux/x11_errors.h"
+void gpu_ask(void);
+#define SURFACE (gpu_ask(),SDL_WINDOW_OPENGL)
+static void*surface_of(SDL_Window*w){ return w; }
 #else
 #define SURFACE SDL_WINDOW_METAL
 static void*surface_of(SDL_Window*w){ SDL_MetalView v=SDL_Metal_CreateView(w); return v?SDL_Metal_GetLayer(v):0; }
@@ -70,6 +75,9 @@ void vid_init(void){
     SDL_SetMainReady(); if(!SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_GAMEPAD)){WARN("SDL: %s\n",SDL_GetError());exit(1);}
     void*surface=0; const char*drv=SDL_GetCurrentVideoDriver();
     if(drv&&strcmp(drv,"dummy")){ if(opt_aspect==0){ const SDL_DisplayMode*m=SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay()); opt_aspect=m&&m->h?(double)m->w/m->h:16/9.; if(opt_aspect>32/9.)opt_aspect=32/9.; opt_wide=opt_aspect>1.34; } int h=opt_h?opt_h:720,w=opt_w?opt_w:(int)(h*(opt_wide?opt_aspect:4/3.)); win=SDL_CreateWindow(game_title,w,h,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY|SURFACE|(opt_fullscreen?SDL_WINDOW_FULLSCREEN:0)); if(!win||!(surface=surface_of(win))){WARN("SDL: %s\n",SDL_GetError());exit(1);} { const SDL_DisplayMode*dm=SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win)); if(dm&&dm->refresh_rate>20)gpu_refresh(1./dm->refresh_rate); } SDL_HideCursor(); }
+#ifdef __linux__
+    x11_errors(); if(win){ char p[1200]; snprintf(p,sizeof p,"%sicon.png",SDL_GetBasePath()?SDL_GetBasePath():""); SDL_Surface*i=SDL_LoadSurface(p); if(i){ SDL_SetWindowIcon(win,i); SDL_DestroySurface(i); } }
+#endif
     if(opt_aspect==0)opt_aspect=16/9.;
     if(!gpu_start(surface)){WARN("no graphics\n");exit(1);}
     t0=now_ns();
@@ -89,12 +97,13 @@ static void run_script(u64 t){
         else if(!strcmp(e->cmd,"stats"))tw_stats();
         else if(!strcmp(e->cmd,"pad"))pad_test(a);
         else if(!strcmp(e->cmd,"speed"))clock_speed((unsigned)atoi(a));
+        else if(!strcmp(e->cmd,"stray")){ volatile u8*q=M+0x476d0109u; WARN("read %d past the end of memory\n",*q); }
         else if(!strcmp(e->cmd,"quit")){ WARN("script quit\n"); quit_game(0); } else if(!game_script(e->cmd,a))WARN("script: %s?\n",e->cmd); }
 }
 void vid_tick(u64 t){
     static u64 next; if(t<next)return; next=t+4000000ull; run_script(t);
     SDL_Event e; while(SDL_PollEvent(&e)) switch(e.type){
-        case SDL_EVENT_QUIT: quit_game(0);
+        case SDL_EVENT_QUIT: case SDL_EVENT_WINDOW_CLOSE_REQUESTED: quit_game(0);
 #ifdef _WIN32
         case SDL_EVENT_WINDOW_FOCUS_GAINED: win_keys(1); break; case SDL_EVENT_WINDOW_FOCUS_LOST: win_keys(0); break;
 #endif
