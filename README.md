@@ -80,7 +80,7 @@ The same moment of the same race in both: the original 4:3 picture on the left, 
 <p align="center"><sub>Before: this program with every improvement off, at the games' own resolution (640x400 for Screamer, 640x480 for the others).
 After: 16:9, with 1440 lines in Screamer 2 and Rally. Click a picture to see it full size.</sub></p>
 
-## 🏎️ What was added
+## 🎨 What was added
 
 ### Widescreen that shows more
 
