@@ -19,3 +19,6 @@ linux/sysroot/
 linux/sdl3/
 linux/runtime-x86_64
 *.AppImage
+# the README's pictures
+!docs/*.jpg
+!docs/*.png

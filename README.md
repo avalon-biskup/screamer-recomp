@@ -1,61 +1,250 @@
-# Screamer, Screamer 2 and Screamer Rally for macOS, Windows and Linux
+<div align="center">
 
-Native versions for Apple Silicon, 64-bit Windows and 64-bit Linux of the three DOS racing games, made by static recompilation: the programs in your own copies are
-translated to C and compiled, and a small runtime stands in for DOS, the sound card, the CD drive and the 3dfx card.
+<img src="docs/header.jpg" alt="Screamer, Screamer 2 and Screamer Rally" width="100%">
 
-* **Launcher** with a choice of game, window or full screen, window shape and size.
-* **Widescreen** (16:10, 16:9, 21:9 or the screen's own shape): races show more of the track at the sides, nothing is stretched;
-  the HUD moves to the edges. Menus and painted screens stay 4:3.
-* **60 frames a second** in races. The games calculate 50 steps a second at most; the frames shown are drawn between two steps (Rally: 33 steps, its cars
-  skid about with more),
-  so speed, handling and lap times are the original's. The picture is about one step (0.02 s) later than without.
-* Screamer 2 and Screamer Rally run their 3dfx versions, at 1440 lines. Screamer is drawn by its own software renderer at 640 x 400.
-* Both options can be switched off for the games as they were.
+# Screamer Recomp
 
-Needs the GOG releases of the first two (`STARTH.EXE`, `S2_3DFX.EXE`) and the 3dfx program of Rally (`STRT3FX.EXE`, the same on all its CDs, whatever
-the language); other versions are refused. Rally plays its music from a CD image with a `.cue` file in its folder. They are only read. Settings, saves and records go
-to `~/Library/Application Support/Screamer`, the log to `~/Library/Logs/Screamer`.
+**Screamer, Screamer 2 and Screamer Rally, wider, smoother, and at home on a modern computer.**<br>
+Three DOS racing classics turned into real macOS, Windows and Linux programs. No DOSBox, no emulator, one launcher.
 
-## Keys
-Arrows: steer, accelerate, brake. Gears by hand: right Shift up, left Shift down (Ctrl and Alt work as in the original, but macOS
-keeps Ctrl+arrows for itself). Esc: menu. Cmd+Return: full screen. Cmd+Q: quit.
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B%20·%20Apple%20silicon-1f6feb?style=flat-square&logo=apple)
+![Windows](https://img.shields.io/badge/Windows-10%20and%2011%20·%2064--bit-0078d4?style=flat-square)
+![Linux](https://img.shields.io/badge/Linux-Ubuntu%2026.04%20·%20x86--64-e95420?style=flat-square&logo=ubuntu&logoColor=white)
+![60 fps](https://img.shields.io/badge/races-60%20fps-2ea043?style=flat-square)
+![Widescreen](https://img.shields.io/badge/widescreen-up%20to%2021%3A9-8957e5?style=flat-square)
 
-| | Screamer | Screamer 2 and Rally |
+[At a glance](#-at-a-glance) · [Before and after](#-before-and-after) · [What's new](#-what-was-added) · [Get started](#-get-started) · [Controls](#-controls) · [Build it](#-build-it-yourself) · [Credits](#-built-on-the-work-of-others)
+
+</div>
+
+<br>
+
+<p align="center">
+  <img src="docs/screamer2-wide.jpg" alt="Screamer 2 in widescreen" width="49%">
+  <img src="docs/rally-wide.jpg" alt="Screamer Rally in widescreen" width="49%">
+</p>
+
+## ✨ At a glance
+
+| | |
+|---|---|
+| 🖥️ **True widescreen** | 16:10, 16:9, 21:9 or your screen's own shape: you see more of the track, and nothing is stretched |
+| 🎞️ **Smooth 60 fps races** | Up from 50 steps a second at most, 33 in Rally, with the original speed, handling and lap times |
+| 🔍 **1440 lines instead of 480** | Screamer 2 and Rally run their 3dfx versions at three times the original resolution, each way |
+| 🎮 **Modern controllers** | Analog steering, and triggers that accelerate and brake by as much as you press them |
+| 🏁 **One launcher, three games** | Choose the game, the window and the options, then play |
+| 🍎🪟🐧 **macOS, Windows and Linux** | Native programs, with nothing else to install |
+| 🕹️ **Or just like in the nineties** | Switch widescreen and 60 fps off to get the original 4:3 picture and pace |
+
+## 📸 Before and after
+
+The same moment of the same race in both: the original 4:3 picture on the left, this version in 16:9 on the right.
+
+**Screamer:** more of the city on both sides, with the dashboard moved out to the edges
+
+<p align="center">
+  <img src="docs/screamer-before.jpg" alt="Screamer, before: 4:3" width="42%">
+  <img src="docs/screamer-after.jpg" alt="Screamer, after: 16:9" width="56%">
+</p>
+
+**Screamer 2:** a wider view of the start, and clean edges instead of jagged ones
+
+<p align="center">
+  <img src="docs/screamer2-before.jpg" alt="Screamer 2, before: 4:3" width="42%">
+  <img src="docs/screamer2-after.jpg" alt="Screamer 2, after: 16:9" width="56%">
+</p>
+
+**Screamer Rally:** more of the village on both sides, and a sharper picture into the distance
+
+<p align="center">
+  <img src="docs/rally-before.jpg" alt="Screamer Rally, before: 4:3" width="42%">
+  <img src="docs/rally-after.jpg" alt="Screamer Rally, after: 16:9" width="56%">
+</p>
+
+### Up close
+
+<table align="center">
+  <tr><th></th><th>Before</th><th>After</th></tr>
+  <tr>
+    <td><b>Screamer 2</b></td>
+    <td><img src="docs/screamer2-closeup-before.jpg" alt="Screamer 2 close-up, before" width="380"></td>
+    <td><img src="docs/screamer2-closeup-after.jpg" alt="Screamer 2 close-up, after" width="380"></td>
+  </tr>
+  <tr>
+    <td><b>Screamer Rally</b></td>
+    <td><img src="docs/rally-closeup-before.jpg" alt="Screamer Rally close-up, before" width="380"></td>
+    <td><img src="docs/rally-closeup-after.jpg" alt="Screamer Rally close-up, after" width="380"></td>
+  </tr>
+</table>
+
+<p align="center"><sub>Before: this program with every improvement off, at the games' own resolution (640x400 for Screamer, 640x480 for the others).
+After: 16:9, with 1440 lines in Screamer 2 and Rally. Click a picture to see it full size.</sub></p>
+
+## 🏎️ What was added
+
+### Widescreen that shows more
+
+The picture is not stretched or cropped: the games draw extra track at the sides, and the speedometer, lap times and position
+move out to the edges. It goes all the way to 21:9.
+
+<p align="center"><img src="docs/ultrawide.jpg" alt="A race in 21:9" width="100%"></p>
+
+Menus and painted screens keep their original 4:3 shape.
+
+### Smooth 60 fps
+
+The games calculate at most 50 steps a second, and Rally 33. Speeding that up would change how the cars drive, so the games
+keep their own pace and extra pictures are drawn in between, with the camera, cars, wheels and objects at the right place for that
+moment. Movement is smoother, while speed, handling and lap times stay the original's.
+
+### Modern controllers
+
+Xbox, PlayStation, Switch and other controllers work as soon as you connect them, even in the middle of a race. The left stick steers and
+the triggers accelerate and brake, all gradually. Menus work from the controller too.
+
+### Faster and more solid
+
+- **Light on the computer:** a race takes about 30 % of one processor core for Screamer, and 15 % for the other two (on an M4 Pro).
+- **An old crash, avoided:** Screamer's road drawing sometimes reads far outside its memory. DOS didn't mind; a modern system stops
+  the program. It now carries on.
+- **Black menus, avoided:** the original sound driver could damage the game's memory and leave the next menu black. Not any more.
+
+## 🎛️ One launcher for all three
+
+<img src="docs/launcher.png" alt="The launcher" width="54%" align="right">
+
+**Pick a game.** Each one remembers its own folder.
+
+**Window or full screen**, in the shape and size you like.
+
+**Widescreen races** and **60 frames a second** each have their own switch.
+
+Your settings are kept for next time, and you come back to the launcher after each game.
+
+The games' own files are only read, never changed. Saves and records are kept apart from them.
+
+<br clear="right">
+
+## 🚀 Get started
+
+> [!IMPORTANT]
+> **Install the games first.** They are not included, and the launcher cannot open an installer such as a GOG `.pkg` or `.exe`. It needs the
+> folder of a game that is already installed.
+
+### Which versions work
+
+| Game | Use | The folder must hold |
 |---|---|---|
-| View | F1 to F4 | F1 to F4 |
-| CD player | P | in the Esc menu |
-| Mirror | | M |
+| **Screamer** | The **GOG** release (recommended, the one this was made and tested with) | `STARTH.EXE` |
+| **Screamer 2** | The **GOG** release (recommended, the one this was made and tested with) | `S2_3DFX.EXE` |
+| **Screamer Rally** | The original **CD**, in any language: they all have the same 3dfx program | `STRT3FX.EXE` |
 
-**Controllers** (Xbox, PlayStation, Switch and others) work at once, also when connected during the game. In a race the left stick steers
-and the triggers accelerate (right) and brake (left) by as much as you move them; A and B are full throttle and full brake, the shoulder buttons
-change gear (left down, right up), Y or a click on the right stick changes the view, X is the mirror (Screamer 2, Rally), Start pauses. In menus: stick or
-cross, A to choose, B to go back. The controller used last plays; with two players on one screen, the one used first is player 1.
+Each folder also needs its `GFX` and `DATA` folders. The launcher checks the program and refuses any other version, including
+the versions of Rally made for other graphics cards. A GOG copy of Rally has not been tested. Rally's music plays from a CD image with its `.cue` file, in the game's
+folder.
 
-Two players on one screen (Rally: Multiplayer in the main menu): the second drives with W, X, A, D and changes gear with 1 and 2.
+### Then
 
-## Building
-Xcode command line tools, CMake, `brew install sdl3`, Python 3 with `capstone`. The game folders `Screamer`, `Screamer 2` and `Screamer Rally` are expected
-in the folder that `SCREAMER_GAMES` names (without it: `../../../RECOMP/_DISCS`).
+1. **Install each game**, for example with its GOG installer.
+2. **[Build](#-build-it-yourself)** the version for your computer. There is no download: the finished programs contain code translated from
+   the games.
+3. **Open the launcher** and choose the folder that holds the file in the table above. If the installed game is a Mac app, that folder is
+   inside it: right-click the app, choose *Show Package Contents*, and copy the folder out.
+4. Choose your options and press **Play**.
 
-    ./build.sh          # translate and compile
-    ./play.sh 2         # play without the launcher
-    ./app.sh DEST       # put Screamer.app together
+| | 🍎 macOS | 🪟 Windows | 🐧 Linux |
+|---|---|---|---|
+| **Needs** | Apple silicon, macOS 14 or later | 64-bit Windows 10 (1903 or later) or 11 | 64-bit PC, Ubuntu 26.04, OpenGL 3.3 |
+| **Open** | `Screamer.app` | `Screamer.exe`, keeping the `program` folder beside it | `Screamer-x86_64.AppImage`, after allowing it to run as a program in its *Properties* |
+| **Settings and saves** | `~/Library/Application Support/Screamer` | `%APPDATA%\Screamer` | `~/.local/share/Screamer` |
+| **Log** | `~/Library/Logs/Screamer` | same folder | same folder |
 
-`gen/`, `build/`, `art/` and the app contain code and pictures from the games: private, never to be shared.
+If the AppImage does not start, try `./Screamer-x86_64.AppImage --appimage-extract-and-run`.
 
-## Windows
-`./win.sh DEST` makes `Screamer for Windows` and a zip of it on the Mac: `Screamer.exe` (the launcher) and `program/` with the games, for 64-bit
-Windows 10 (1903 or later) and 11. It needs Homebrew's `mingw-w64` and the `x86_64-w64-mingw32` folder of SDL3's MinGW package as `win/sdl3`.
-Game folders are found beside `Screamer.exe` or chosen in the launcher. Settings, saves and the log go to `%APPDATA%\Screamer`;
-Alt+Enter is full screen. The folder is as private as the app.
+## 🎮 Controls
 
-## Linux
-`./linux.sh DEST` makes `Screamer-x86_64.AppImage` on the Mac: one file for Ubuntu 26.04 (64-bit Intel or AMD) that needs nothing installed. Copy it to the PC, allow it to run
-(right-click, Properties, "Executable as Program", or `chmod +x`) and open it. Game folders are found beside the file or chosen in the launcher; file names may be in
-capitals or not. Settings, saves and the log are in `~/.local/share/Screamer`; Alt+Enter is full screen. It uses the graphics driver that Ubuntu has (OpenGL 3.3).
-If it can't start itself, `./Screamer-x86_64.AppImage --appimage-extract-and-run` does without the system's FUSE. The file is as private as the app.
-Building needs Homebrew's `llvm@18`, `lld` and `squashfs`, and once `linux/setup.sh` (Docker) for Ubuntu's headers and SDL3.
+| | Keyboard | Controller |
+|---|---|---|
+| **Steer** | Left and Right arrows | Left stick |
+| **Accelerate, brake** | Up and Down arrows | Right and left trigger, or A and B for full power |
+| **Gears by hand** | Right Shift up, left Shift down | Right and left shoulder button |
+| **Change view** | F1 to F4 | Y, or click the right stick |
+| **Mirror** (Screamer 2, Rally) | M | X |
+| **CD player** | P in Screamer, Esc menu in the others | |
+| **Menu, pause** | Esc | Start |
+| **Full screen** | Cmd+Return on a Mac, Alt+Enter elsewhere | |
 
-## Thanks
-[ScreamerRally-Recomp](https://github.com/Rick-Barber/ScreamerRally-Recomp) (GPL-3.0) was the guide for the engine's object and camera
-records, for frames between steps, for the addresses in Rally's program and for how its Glide calls are to be read. No code of it is included.
+Two players can share one screen (in Rally: *Multiplayer* in the main menu). The second drives with W, X, A and D, and changes gear with 1 and 2. With two
+controllers, the one used first is player 1.
+
+## 📋 Good to know
+
+- **Windows and Linux** have not been tested on a real PC yet, only in CrossOver and in an emulated Ubuntu, where all three games run.
+- **Screamer** does not use a 3dfx version. It gets widescreen and 60 fps, but keeps its own 400-line picture.
+- **60 fps** covers the races. The picture is about 0.02 seconds later than without it.
+- **Network play** and Screamer 2's split screen have not been tested.
+
+## 🔧 Build it yourself
+
+This repository holds the translator, the runtime, the launchers and the build scripts. How everything works, down to the addresses in the
+games, is in **[NOTES.md](NOTES.md)**.
+
+Everything is built on a Mac, with the Xcode command line tools, CMake, `brew install sdl3` and Python 3 with `capstone`. Put the installed
+games in one folder, as `Screamer`, `Screamer 2` and `Screamer Rally`, and name that folder in `SCREAMER_GAMES`.
+
+```bash
+export SCREAMER_GAMES="$HOME/Games"
+./build.sh          # translate and compile the three games
+./app.sh DEST       # Screamer.app, for macOS
+./win.sh DEST       # Screamer for Windows, and a zip of it
+./linux.sh DEST     # Screamer-x86_64.AppImage
+```
+
+`./play.sh 1`, `2` or `rally` starts a game without the launcher.
+
+<details>
+<summary><b>What Windows and Linux need as well</b></summary>
+<br>
+
+| For | What |
+|---|---|
+| **Windows** | Homebrew's `mingw-w64`, and the `x86_64-w64-mingw32` folder of SDL3's MinGW package as `win/sdl3` |
+| **Linux** | Homebrew's `llvm@18`, `lld` and `squashfs`, and `linux/setup.sh` run once (needs Docker) for Ubuntu's headers and SDL3 |
+
+</details>
+
+> [!WARNING]
+> `gen/`, `build/`, `art/` and the finished programs contain code and pictures from the games. Keep them to yourself.
+
+<details>
+<summary><b>How it works, in short</b></summary>
+<br>
+
+The programs in your own copies are translated from DOS machine code to C, then compiled for your computer. A small runtime
+stands in for DOS, the sound card, the CD drive and the 3dfx card, and draws with Metal on macOS, Direct3D 11 on Windows and OpenGL on
+Linux.
+
+</details>
+
+## 🧱 Built on the work of others
+
+**[ScreamerRally-Recomp](https://github.com/Rick-Barber/ScreamerRally-Recomp)** by Rick Barber (GPL-3.0) showed the way for Rally. It was the guide for
+the engine's camera and object records, for drawing pictures between steps, for most of the addresses in Rally's program and for how the 3dfx
+calls are to be read. None of its code is included.
+
+| Project | What it does here |
+|---|---|
+| [SDL3](https://www.libsdl.org) | Windows, sound and controllers |
+| [Capstone](https://www.capstone-engine.org) | Reads the games' machine code for the translator |
+| [stb](https://github.com/nothings/stb) and [Roboto](https://github.com/googlefonts/roboto-classic) | Pictures and text in the Linux launcher |
+| [AppImage runtime](https://github.com/AppImage/type2-runtime) | Makes the Linux version a single file |
+
+**Made for this project:** Screamer and Screamer 2 support, widescreen, 60 fps, controller support, the three launchers, and the macOS,
+Windows and Linux versions.
+
+---
+
+<div align="center">
+<sub>A fan project, not made or approved by the makers of Screamer. The games, their names and their artwork, including the pictures on this page, belong to their
+owners.</sub>
+</div>
