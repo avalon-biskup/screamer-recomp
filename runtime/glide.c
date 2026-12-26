@@ -46,6 +46,7 @@ static u32 px(u32 f,const u8*p,u32 i){ u32 v=f<8?p[i]:(u32)(p[i*2]|p[i*2+1]<<8);
     case 5: { u32 q=pal[v]; return rgba(q>>16&255,q>>8&255,q&255,255); } case 8: return (c332(v&255)&0xffffff)|(v>>8)<<24; case 9: return (cncc(v&255)&0xffffff)|(v>>8)<<24;
     case 10: { u32 r=v>>11,g=v>>5&63,b=v&31; return rgba(r<<3|r>>2,g<<2|g>>4,b<<3|b>>2,255); } case 11: { u32 r=v>>10&31,g=v>>5&31,b=v&31; return rgba(r<<3|r>>2,g<<3|g>>2,b<<3|b>>2,v&0x8000?255:0); }
     case 12: return rgba((v>>8&15)*17,(v>>4&15)*17,(v&15)*17,(v>>12)*17); case 13: return rgba(v&255,v&255,v&255,v>>8); case 14: { u32 q=pal[v&255]; return rgba(q>>16&255,q>>8&255,q&255,v>>8); } } return 0xffff00ff; }
+int gpu_edge;
 static int texture(void){
     u32 pk=S.ti.fmt==5||S.ti.fmt==14?palh:0,key=S.keyon?(S.key&0xffffff)|0x1000000:0; static int last; static u32 clk; clk++;
     for(int k=-1;k<nt;k++){ int i=k<0?last:k; struct tx*t=&T[i]; if(t->id&&t->start==S.tstart&&t->fmt==S.ti.fmt&&t->asp==S.ti.aspect&&t->large==S.ti.large&&t->small==S.ti.small&&t->odd==S.todd&&t->palh==pk&&t->key==key){ last=i; t->used=clk; return t->id; } }
@@ -53,7 +54,7 @@ static int texture(void){
     static u32 b[9][65536]; const u32*lv[9]; int m=0; u32 h0,w0=lsize(S.ti.large,S.ti.aspect,&h0),end=S.tstart;
     for(u32 l=S.ti.large;l<=S.ti.small&&l<=8;l++){ if(!lsel(l,S.todd)||(m&&!S.mip))continue; u32 h,w=lsize(l,S.ti.aspect,&h),o=S.tstart+loff(l,S.ti.large,S.ti.aspect,S.ti.fmt,S.todd),q=w*h*bpt(S.ti.fmt); if(o+q>TMU_BYTES)break; end=o+q;
         for(u32 i=0;i<w*h;i++){ u32 v=px(S.ti.fmt,tmu+o,i); if(key&&(v&255)==(key>>16&255)&&(v>>8&255)==(key>>8&255)&&(v>>16&255)==(key&255))v=0; b[m][i]=v; } lv[m]=b[m]; m++; }
-    if(!m)return 0; struct tx t={S.tstart,S.todd,S.ti.fmt,S.ti.aspect,S.ti.large,S.ti.small,pk,key,S.tstart,end,clk,gpu_tex(0,lv,m,(int)w0,(int)h0)}; T[n]=t; last=n; return t.id; }
+    if(!m)return 0; gpu_edge=(S.clampm[0]?1:0)|(S.clampm[1]?2:0); struct tx t={S.tstart,S.todd,S.ti.fmt,S.ti.aspect,S.ti.large,S.ti.small,pk,key,S.tstart,end,clk,gpu_tex(0,lv,m,(int)w0,(int)h0)}; T[n]=t; last=n; return t.id; }
 // ---- batching
 static gvert vb[3*2048]; static int nv; static int lpend; static void lfb_flush(void);
 static int uses_tex(void){ return S.cc[3]==1||S.ac[3]==1||S.cc[1]==4||S.cc[1]==5||S.cc[1]==12||S.cc[1]==13||S.ac[1]==4||S.ac[1]==5||S.ac[1]==12; }

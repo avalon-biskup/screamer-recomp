@@ -79,6 +79,7 @@ struct Settings: Equatable {
     var shape = Shape.wide
     var windowSize = WindowSize(1280, 720)
     var smooth = true
+    var upscale = false
 
     init(_ ini: IniFile) {
         title = ini.string("launcher", "game").flatMap(Title.init) ?? title
@@ -87,6 +88,7 @@ struct Settings: Equatable {
         widescreen = ini.bool("video", "widescreen") ?? widescreen
         shape = ini.string("video", "shape").flatMap(Shape.init) ?? shape
         smooth = ini.bool("video", "smooth") ?? smooth
+        upscale = ini.bool("video", "upscale") ?? upscale
         let size = ini.string("video", "window").flatMap { WindowSize($0) } ?? windowSize
         windowSize = windowSizes.contains(size) ? size : windowSizes[1]
     }
@@ -109,10 +111,12 @@ struct Settings: Equatable {
         ini.set("video", "shape", shape.rawValue)
         ini.set("video", "window", windowSize.argument)
         ini.set("video", "smooth", smooth)
+        ini.set("video", "upscale", upscale)
     }
 
     var note: String {
         (widescreen ? "Races show more of the track at the sides. Menus stay 4:3. " : "Everything is shown in 4:3, as on DOS. ")
             + (smooth ? "Races run at 60 frames a second." : "Races run at the original rate: 50 steps a second, 33 in Rally.")
+            + (!upscale ? "" : title == .screamer1 ? " The whole picture is redrawn at twice its size." : " Textures are redrawn at twice their size.")
     }
 }

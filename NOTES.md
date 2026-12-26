@@ -85,6 +85,11 @@ glibc 2.43 or later. SDL3 is inside the programs and opens Wayland, X11, PipeWir
 Everything is built for macOS 14: `CMakeLists.txt` (games), `app.sh` (launcher), `mac/setup.sh` (SDL3; Homebrew's copy only suits the macOS it was made for).
 Using something newer without a check is a compile error, and `app.sh` stops if a part is not marked 14.0. NOT checked: a Mac with macOS 14.
 
+## Upscale 2x (`--upscale`, gpu.m only)
+xBR level 2 as a compute shader, once per texture when it is loaded (`gpu_tex`); the original is kept as the next smaller level. In Screamer the finished picture goes
+through it instead (`gpu_image`). Left alone: textures of one colour that fades (`soft`: smoke, dust, shadows; they got rings), smaller than 8 or larger than 1024.
+Measured 2026-12-26: 0.1 ms more per frame at most. The other two renderers ignore the switch and their launchers don't show it.
+
 ## Speed
 Measured 2026-12-22 on an M4 Pro, races at 16:9 with `tests/perf.sh DIR` (drawing: one frame in between):
 Screamer 5.9 -> 2.7 ms, Screamer 2 1.35 -> 1.0, Rally 2.1 -> 1.4; processor 100% of a core -> about 30, 14 and 16%.

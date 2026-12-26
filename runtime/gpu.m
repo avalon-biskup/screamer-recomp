@@ -22,9 +22,35 @@ int gpu_start(void*l){ @autoreleasepool {
     MTLRenderPipelineDescriptor*p=[MTLRenderPipelineDescriptor new]; p.vertexFunction=[lib newFunctionWithName:@"vs"]; p.fragmentFunction=[lib newFunctionWithName:@"fs"]; p.colorAttachments[0].pixelFormat=MTLPixelFormatBGRA8Unorm;
     blit=[dev newRenderPipelineStateWithDescriptor:p error:&e]; if(!blit){fprintf(stderr,"metal: %s\n",e.localizedDescription.UTF8String);return 0;}
     return 1; } }
+// ---- twice the size (--upscale): xBR (Hyllian's method), which rounds slanting edges off instead of blurring them. Run once for each
+// texture as it is loaded; Screamer draws its own pictures, so there it is the whole picture. Only here, not in the other two renderers.
+static NSString*srcx=@"#include <metal_stdlib>\nusing namespace metal; typedef texture2d<float,access::read> R; typedef texture2d<float,access::write> W;\n" R"(
+// a pixel; past the edge as the texture is used: held (bit 0: across, 1: down) or repeated
+static float4 px(R t,int2 p,uint cl){int2 s=int2(t.get_width(),t.get_height());p.x=cl&1?clamp(p.x,0,s.x-1):(p.x%s.x+s.x)%s.x;p.y=cl&2?clamp(p.y,0,s.y-1):(p.y%s.y+s.y)%s.y;return t.read(uint2(p));}
+static float ds(float4 a,float4 b){float4 d=a-b;float y=dot(d.rgb,float3(.299,.587,.114));return abs(y)*48+abs((d.b-y)*.56)*7+abs((d.r-y)*.71)*6+abs(d.a)*48;}
+static bool ne(float4 a,float4 b){return ds(a,b)>.6;}
+struct C{float4 c;float own,side1,side2;}; // blend colour; weights of the corner and of its two neighbours
+static C corner(R x,int2 p,int2 u,int2 v,uint cl){
+#define P(i,j) px(x,p+u*(i)+v*(j),cl)
+ float4 E=P(0,0),F=P(1,0),H=P(0,1),I=P(1,1),B=P(0,-1),D=P(-1,0),Cc=P(1,-1),G=P(-1,1),F4=P(2,0),I4=P(2,1),H5=P(0,2),I5=P(1,2);C r;r.c=E;r.own=r.side1=r.side2=0;
+ if(!ne(E,H)||!ne(E,F))return r;float a=ds(E,Cc)+ds(E,G)+ds(I,F4)+ds(I,H5)+4*ds(H,F),b=ds(H,D)+ds(H,I5)+ds(F,I4)+ds(F,B)+4*ds(E,I);if(a>b)return r;
+ r.c=ds(E,F)<=ds(E,H)?F:H;r.own=.5;if(a>=b)return r;if(!((ne(F,B)&&ne(H,D))||(!ne(E,I)&&ne(F,I4)&&ne(H,I5))||!ne(E,G)||!ne(E,Cc)))return r;
+ float ke=ds(F,G),ki=ds(H,Cc);bool l=2*ke<=ki&&ne(E,G)&&ne(D,G),t=ke>=2*ki&&ne(E,Cc)&&ne(B,Cc);if(l&&t){r.own=.85;r.side1=r.side2=.25;}else if(l){r.own=.75;r.side1=.25;}else if(t){r.own=.75;r.side2=.25;}return r;}
+kernel void xbr(R x[[texture(0)]],W o[[texture(1)]],constant uint&cl[[buffer(0)]],uint2 g[[thread_position_in_grid]]){
+ int2 p=int2(g/2);int2 s=int2(g&1)*2-1;int2 u=int2(s.x,0),v=int2(0,s.y);float4 c=px(x,p,cl);C a=corner(x,p,u,v,cl),b=corner(x,p,-u,v,cl),d=corner(x,p,u,-v,cl);
+ c=mix(c,b.c,b.side1);c=mix(c,d.c,d.side2);c=mix(c,a.c,a.own);o.write(c,g);}
+)";
+static id<MTLComputePipelineState> xbr;
+static void twice(id<MTLTexture> a,id<MTLTexture> o,uint32_t edge){ NSUInteger w=a.width*2,h=a.height*2; id<MTLCommandBuffer> cb=[q commandBuffer]; id<MTLComputeCommandEncoder> e=[cb computeCommandEncoder]; [e setComputePipelineState:xbr]; [e setTexture:a atIndex:0]; [e setTexture:o atIndex:1]; [e setBytes:&edge length:4 atIndex:0];
+    [e dispatchThreads:MTLSizeMake(w,h,1) threadsPerThreadgroup:MTLSizeMake(16,16,1)]; [e endEncoding]; [cb commit]; }       // ahead of whatever is drawn with it: that is committed later
+static int can_twice(int w,int h){ if(!opt_upscale||w<8||h<8||w>1024||h>1024)return 0; static int tried; if(!tried){ tried=1; NSError*e=nil; id<MTLLibrary> l=[dev newLibraryWithSource:srcx options:nil error:&e]; if(l)xbr=[dev newComputePipelineStateWithFunction:[l newFunctionWithName:@"xbr"] error:&e]; if(!xbr)fprintf(stderr,"metal: no upscaling: %s\n",e.localizedDescription.UTF8String); } return xbr!=nil; }
 void gpu_image(const uint32_t*px,int w,int h,float aspect,int smooth){ @autoreleasepool {
-    cur=(cur+1)%NP; if(!pic[cur]||(int)pic[cur].width!=w||(int)pic[cur].height!=h||pic[cur].storageMode!=MTLStorageModeShared)pic[cur]=target(w,h,MTLStorageModeShared);
-    [pic[cur] replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:px bytesPerRow:(NSUInteger)w*4]; picasp[cur]=aspect; picsmooth[cur]=smooth; } }
+    cur=(cur+1)%NP; picasp[cur]=aspect; picsmooth[cur]=smooth;
+    if(can_twice(w,h)){ static id<MTLTexture> in[NP]; id<MTLTexture> a=in[cur],o=pic[cur]; if(!a||(int)a.width!=w||(int)a.height!=h)in[cur]=a=target(w,h,MTLStorageModeShared);
+        if(!o||(int)o.width!=2*w||(int)o.height!=2*h||!(o.usage&MTLTextureUsageShaderWrite)){ MTLTextureDescriptor*t=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:2*w height:2*h mipmapped:NO]; t.usage=MTLTextureUsageShaderRead|MTLTextureUsageShaderWrite; t.storageMode=MTLStorageModePrivate; pic[cur]=o=[dev newTextureWithDescriptor:t]; }
+        [a replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:px bytesPerRow:(NSUInteger)w*4]; twice(a,o,3); return; }
+    if(!pic[cur]||(int)pic[cur].width!=w||(int)pic[cur].height!=h||pic[cur].storageMode!=MTLStorageModeShared)pic[cur]=target(w,h,MTLStorageModeShared);
+    [pic[cur] replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:px bytesPerRow:(NSUInteger)w*4]; } }
 // Waiting for the display must never stall the game (its sound interrupts run on the same thread).
 // Pictures wait in a line for their time; one without a time is shown at once and replaces whatever waits.
 struct due { __unsafe_unretained id<MTLTexture> t; float asp; int sm; uint64_t at; };
@@ -96,8 +122,11 @@ static void open3(int clear,MTLClearColor cc){
 static void close3(int wait){ if(en3){[en3 endEncoding];en3=nil;} if(cb3){ id<MTLCommandBuffer> b=cb3; cb3=nil; [b commit]; if(wait)[b waitUntilCompleted]; } }
 void gpu_scene(int w,int h,float ext,int lines){ @autoreleasepool { if(!lib3)start3(); int nw=(int)lrint((w+2*ext)*lines/h)&~1; gw=w;gh=h;gext=ext; if(buf[0]&&nw==pw&&lines==ph)return; close3(1); pw=nw;ph=lines; for(int i=0;i<2;i++){ buf[i]=target(pw,ph,MTLStorageModePrivate); bb=i; open3(1,MTLClearColorMake(0,0,0,1)); } close3(0); } }
 static int entry(int no,id<MTLTexture> t){ if(!no){ if(nfree)no=(int)freeids[--nfree]; else { [texs addObject:t]; return (int)texs.count-1; } } texs[no]=t; return no; }
-int gpu_tex(int no,const uint32_t*const*lv,int n,int w,int h){ @autoreleasepool { MTLTextureDescriptor*d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:w height:h mipmapped:NO]; int m=1; for(int k=w>h?w:h;k>1;k>>=1)m++; if(n>m)n=m; d.mipmapLevelCount=n; d.storageMode=MTLStorageModeShared; id<MTLTexture> t=[dev newTextureWithDescriptor:d];
-    for(int i=0;i<n;i++){ int a=w>>i?w>>i:1,b=h>>i?h>>i:1; [t replaceRegion:MTLRegionMake2D(0,0,a,b) mipmapLevel:i withBytes:lv[i] bytesPerRow:(NSUInteger)a*4]; }
+// smoke, dust and shadows: one colour that fades out. The upscaler would take the steps of the fade for edges and draw rings.
+static int soft(const uint32_t*p,int n){ uint32_t c=0; int any=0; for(int i=0;i<n;i++)if(p[i]>>24){ if(!any){any=1;c=p[i]&0xffffff;} else if((p[i]&0xffffff)!=c)return 0; } return 1; }
+int gpu_tex(int no,const uint32_t*const*lv,int n,int w,int h){ @autoreleasepool { int u=can_twice(w,h)&&!soft(lv[0],w*h); MTLTextureDescriptor*d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:w<<u height:h<<u mipmapped:NO]; int m=1; for(int k=w>h?w:h;k>1;k>>=1)m++; if(n>m)n=m; d.mipmapLevelCount=n+u; d.storageMode=MTLStorageModeShared; if(u)d.usage=MTLTextureUsageShaderRead|MTLTextureUsageShaderWrite; id<MTLTexture> t=[dev newTextureWithDescriptor:d];
+    for(int i=0;i<n;i++){ int a=w>>i?w>>i:1,b=h>>i?h>>i:1; [t replaceRegion:MTLRegionMake2D(0,0,a,b) mipmapLevel:i+u withBytes:lv[i] bytesPerRow:(NSUInteger)a*4]; }   // (the original stays below the larger one, for the distance)
+    if(u){ d.width=w; d.height=h; d.mipmapLevelCount=1; d.usage=MTLTextureUsageShaderRead; id<MTLTexture> a=[dev newTextureWithDescriptor:d]; [a replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0 withBytes:lv[0] bytesPerRow:(NSUInteger)w*4]; twice(a,t,(uint32_t)gpu_edge); }
     return entry(no,t); } }
 void gpu_tex_free(int no){ if(no>0&&nfree<65536){ texs[no]=[NSNull null]; freeids[nfree++]=(uint32_t)no; } }
 static void scissor(int x0,int y0,int x1,int y1){ if(x0<0)x0=0; if(y0<0)y0=0; if(x1>pw)x1=pw; if(y1>ph)y1=ph; if(x1<=x0||y1<=y0){x0=y0=0;x1=y1=1;} MTLScissorRect r={x0,y0,x1-x0,y1-y0}; if(memcmp(&r,&cursc,sizeof r)){ cursc=r; [en3 setScissorRect:r]; } }

@@ -45,6 +45,9 @@ enum LauncherTest {
         l.settings.reshape(widescreen: false, shape: .ultra); precondition(l.settings.windowSize.argument == "960x720")
         l.settings.smooth = false; await snap(host, "3classic")
         l.settings.reshape(widescreen: true, shape: .wide); l.settings.smooth = true
+        precondition(AppInfo.credits.attribute(.link, at: 0, effectiveRange: nil) as? URL == AppInfo.github, "no GitHub link in the About window")
+        precondition(!l.arguments(for: games).contains("--upscale")); l.settings.upscale = true
+        precondition(l.arguments(for: games).contains("--upscale")); l.saveSettings(); precondition(Settings(IniFile(url: Launcher.iniURL)).upscale, "upscale not remembered")
         l.settings.fullscreen = true; print(l.arguments(for: games)); l.settings.fullscreen = false; print(l.arguments(for: games))
 
         l.use(games.appendingPathComponent("Screamer Rally")); precondition(l.canPlay && l.settings.title == .rally && l.error == nil)

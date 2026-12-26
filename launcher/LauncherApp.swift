@@ -14,6 +14,9 @@ struct LauncherApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About \(AppInfo.name)") { NSApplication.shared.orderFrontStandardAboutPanel(options: [.credits: AppInfo.credits]) }
+            }
             CommandGroup(after: .newItem) {
                 Button("Choose Game Folder…") { game.chooseFolder() }.keyboardShortcut("o")
                 Divider()
@@ -132,9 +135,12 @@ struct LauncherView: View {
             Row("60 frames a second") {
                 Toggle("60 frames a second", isOn: $game.settings.smooth).toggleStyle(.switch)
             }
+            Row("Upscale 2x") {
+                Toggle("Upscale 2x", isOn: $game.settings.upscale).toggleStyle(.switch)
+            }
             Text(game.settings.note)
                 .font(.callout).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 34, alignment: .topLeading)
+                .frame(maxWidth: .infinity, minHeight: 50, alignment: .topLeading)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -202,5 +208,16 @@ private struct Row<Content: View>: View {
             Spacer()
             content.labelsHidden().frame(width: 160, alignment: .trailing)
         }.frame(height: 24)
+    }
+}
+
+extension AppInfo {
+    static let github = URL(string: "https://github.com/avalon-biskup/screamer-recomp")!
+
+    /// The text of the About window: the project's address, as a link.
+    static var credits: NSAttributedString {
+        let centered = NSMutableParagraphStyle(); centered.alignment = .center
+        return NSAttributedString(string: "github.com/avalon-biskup/screamer-recomp", attributes: [
+            .link: github, .paragraphStyle: centered, .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)])
     }
 }

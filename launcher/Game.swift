@@ -168,6 +168,7 @@ final class Launcher: ObservableObject {
 
     func arguments(for folder: URL) -> [String] {
         var a = ["--game", folder.path, "--save", saves.path, "--log", Self.log.path, "--fps", settings.smooth ? "60" : "original"]
+        if settings.upscale { a.append("--upscale") }
         if settings.fullscreen {
             a += ["--fullscreen", "--aspect", settings.widescreen ? "screen" : "4:3"]
         } else {

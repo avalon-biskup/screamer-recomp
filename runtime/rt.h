@@ -23,7 +23,7 @@ extern int verbose; extern u64 log_t0;
 #define WARN(...) fprintf(stderr,__VA_ARGS__)
 u64 now_ns(void); void clock_back(u64 v); void nap_ns(u64 ns); void clock_speed(unsigned k);
 // main.c
-extern char game_dir[1024], save_dir[1024]; extern int opt_wide, opt_fps60, opt_mute, opt_fullscreen; extern double opt_aspect;
+extern char game_dir[1024], save_dir[1024]; extern int opt_wide, opt_fps60, opt_mute, opt_fullscreen, opt_upscale; extern double opt_aspect;
 void crash(const char*why) __attribute__((noreturn)); int stray(u64 a,int(*open_page)(void*,size_t)); int known(u32 a); void quit_game(int code); void guest_exit(int code); void smc_audit(void);
 void call_guest(u32 link);     // run a guest function (link address) to its return, registers as set up by the caller
 // hw.c
