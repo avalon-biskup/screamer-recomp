@@ -22,3 +22,4 @@ linux/runtime-x86_64
 # the README's pictures
 !docs/*.jpg
 !docs/*.png
+mac/sdl3/

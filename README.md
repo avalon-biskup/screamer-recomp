@@ -180,6 +180,7 @@ controllers, the one used first is player 1.
 ## 📋 Good to know
 
 - **Windows and Linux** have not been tested on a real PC yet, only in CrossOver and in an emulated Ubuntu, where all three games run.
+- **macOS:** every part is built for macOS 14, but it has only been run on macOS 27 so far.
 - **Screamer** does not use a 3dfx version. It gets widescreen and 60 fps, but keeps its own 400-line picture.
 - **60 fps** covers the races. The picture is about 0.02 seconds later than without it.
 - **Network play** and Screamer 2's split screen have not been tested.
@@ -189,16 +190,19 @@ controllers, the one used first is player 1.
 This repository holds the translator, the runtime, the launchers and the build scripts. How everything works, down to the addresses in the
 games, is in **[NOTES.md](NOTES.md)**.
 
-Everything is built on a Mac, with the Xcode command line tools, CMake, `brew install sdl3` and Python 3 with `capstone`. Put the installed
+Everything is built on a Mac, with the Xcode command line tools, CMake and Python 3 with `capstone`. Put the installed
 games in one folder, as `Screamer`, `Screamer 2` and `Screamer Rally`, and name that folder in `SCREAMER_GAMES`.
 
 ```bash
 export SCREAMER_GAMES="$HOME/Games"
+./mac/setup.sh SDL3-3.4.22.tar.gz   # once: SDL3 for macOS 14
 ./build.sh          # translate and compile the three games
 ./app.sh DEST       # Screamer.app, for macOS
 ./win.sh DEST       # Screamer for Windows, and a zip of it
 ./linux.sh DEST     # Screamer-x86_64.AppImage
 ```
+
+The SDL3 source is on [its releases page](https://github.com/libsdl-org/SDL/releases).
 
 `./play.sh 1`, `2` or `rally` starts a game without the launcher.
 

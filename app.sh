@@ -13,6 +13,7 @@ if [[ -f art/icon.png ]]; then s="$new/AppIcon.iconset"; mkdir "$s"; for n in 16
 xattr -cr "$new/Screamer.app"; for f in "$b"/Frameworks/*.dylib "$b"/MacOS/{screamer1,screamer2,rally}(N) "$b/MacOS/Launcher"; do codesign -f -s - "$f" 2>/dev/null; done; codesign -f -s - "$new/Screamer.app" 2>/dev/null
 codesign --verify --deep --strict "$new/Screamer.app"
 if otool -L "$b"/MacOS/* "$b"/Frameworks/* | grep -E '^\s+(/opt/homebrew|/usr/local)'; then echo "still needs Homebrew"; exit 1; fi
+for f in "$b"/MacOS/* "$b"/Frameworks/*; do m=$(vtool -show-build "$f" | awk '/minos/{print $2}'); [[ $m = 14.0 ]] || { echo "${f:t} is for macOS $m, not 14.0"; exit 1; }; done
 # only ever replaces a Screamer.app made by this script
 if [[ -e "$app" ]]; then [[ $(defaults read "${app:A}/Contents/Info" CFBundleIdentifier 2>/dev/null) = local.recomp.screamer ]] || { echo "$app is something else: left alone"; exit 1; }; mv "$app" "$new/old.app"; fi
 mkdir -p "$dest"; mv "$new/Screamer.app" "$app"; rm -r -- "${new:?}"; echo "$app"

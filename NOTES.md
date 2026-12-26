@@ -81,6 +81,10 @@ glibc 2.43 or later. SDL3 is inside the programs and opens Wayland, X11, PipeWir
 * Checked 2026-12-23: the 61 recorded pictures against the Mac's: 0.1 % of pixels differ, at the edges of cut-out textures. NOT checked: a real Ubuntu PC and graphics card,
   Wayland, display timing, sound by ear, a real controller.
 
+## macOS version
+Everything is built for macOS 14: `CMakeLists.txt` (games), `app.sh` (launcher), `mac/setup.sh` (SDL3; Homebrew's copy only suits the macOS it was made for).
+Using something newer without a check is a compile error, and `app.sh` stops if a part is not marked 14.0. NOT checked: a Mac with macOS 14.
+
 ## Speed
 Measured 2026-12-22 on an M4 Pro, races at 16:9 with `tests/perf.sh DIR` (drawing: one frame in between):
 Screamer 5.9 -> 2.7 ms, Screamer 2 1.35 -> 1.0, Rally 2.1 -> 1.4; processor 100% of a core -> about 30, 14 and 16%.
