@@ -3,7 +3,7 @@
 #include "glide.h"
 #include "tween.h"
 const char game_name[]="screamer2", game_title[]="Screamer 2", game_exe[]="S2_3DFX.EXE";
-// controller: left right up down | A enter, B esc, X, start: pause; Y goes through the views (view_ids: what view_now says for F1 to F4). pad_race: who calls the input routine in
+// controller: left right up down | A enter, B esc, X: mirror, start: pause; Y goes through the views (view_ids: what view_now says for F1 to F4). pad_race: who calls the input routine in
 // a race (player 1 of two, the last player), pad_table: its key assignments, 0 when they are given to it
 const u16 pad_keys[PAD_KEYS]={0x14b,0x14d,0x148,0x150,0x1c,1,0x32,1}; const u8 view_ids[4]={2,6,4,3}; const u32 view_wait=400; const u32 pad_race[2]={0x347df,0x347fb}, pad_table=0;
 const u16 shift_keys[2]={0x1d,0x36};

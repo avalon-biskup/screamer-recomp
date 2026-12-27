@@ -13,6 +13,7 @@
 #include <vector>
 #include <dlfcn.h>
 #include "x11_errors.h"
+#include "../runtime/pad_id.h"
 #include <strings.h>
 #include <unistd.h>
 #pragma GCC diagnostic push
@@ -35,13 +36,12 @@ static const Title titles[3] = {
     {"screamer1", "Screamer", "STARTH.EXE", "1246afc95463f96598d5fee764fc99c847b6d3e0bf8ca2268bd362c664bb28a3"},
     {"screamer2", "Screamer 2", "S2_3DFX.EXE", "e6c24c84650938f2baee5f4b571baa45bb09a93ba12dd24e3e1d2cefd9b6f3ec"},
     {"rally", "Screamer Rally", "STRT3FX.EXE", "9eac6e12ab309389bdda019cfa695bfbbc791fbda1a4634464a444fce35165d1"}};
-static const char*shapes[3] = {"16:10", "16:9", "21:9"};
+static const char*shapes[3] = {"4:3", "16:9", "16:10"};
 struct Size { int w, h; bool operator==(const Size&) const = default; };
-static const vector<Size> sizes[4] = {
-    {{960, 600}, {1280, 800}, {1440, 900}, {1680, 1050}, {1920, 1200}},
+static const vector<Size> sizes[3] = {
+    {{640, 480}, {960, 720}, {1280, 960}, {1600, 1200}},
     {{960, 540}, {1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1440}},
-    {{1260, 540}, {1680, 720}, {2100, 900}, {2520, 1080}},
-    {{640, 480}, {960, 720}, {1280, 960}, {1600, 1200}}};      // 4:3
+    {{960, 600}, {1280, 800}, {1440, 900}, {1680, 1050}, {1920, 1200}}};
 
 static string env(const char*n) { const char*v = getenv(n); return v ? v : ""; }
 static string slurp(const fs::path&p) { std::ifstream f(p, std::ios::binary); return string((std::istreambuf_iterator<char>(f)), {}); }
@@ -49,7 +49,7 @@ static fs::path own_dir() { std::error_code e; return fs::read_symlink("/proc/se
 /// Where the user has put the AppImage (or, without one, the launcher itself).
 static fs::path home_dir() { string a = env("APPIMAGE"); return a.empty() ? own_dir() : fs::path(a).parent_path(); }
 static fs::path support() {
-    static fs::path p = [] { string e = env("SCREAMER_SUPPORT"), x = env("XDG_DATA_HOME"); fs::path d = !e.empty() ? fs::path(e) : (!x.empty() && x[0] == '/' ? fs::path(x) : fs::path(env("HOME")) / ".local/share") / "Screamer"; std::error_code ec; fs::create_directories(d, ec); return d; }();
+    static fs::path p = [] { string e = env("SCREAMER_SUPPORT"); if (e.empty()) e = env("RECOMPLAUNCHER_DATA"); /* (the folder another launcher wants everything kept in) */ string x = env("XDG_DATA_HOME"); fs::path d = !e.empty() ? fs::path(e) : (!x.empty() && x[0] == '/' ? fs::path(x) : fs::path(env("HOME")) / ".local/share") / "Screamer"; std::error_code ec; fs::create_directories(d, ec); return d; }();
     return p;
 }
 
@@ -77,21 +77,38 @@ struct Ini {
     bool save() const { fs::path t = file; t += ".new"; { std::ofstream o(t, std::ios::trunc); for (auto&l : lines) o << l << "\n"; if (!o.flush()) return false; } std::error_code e; fs::rename(t, file, e); return !e; }
 };
 
+// What a controller's buttons can do in a race; steering is always the left stick. The games' own third key: Screamer's car has a CD player, the other two a mirror.
+constexpr int NACT = 6, NBTN = 11;
+static const char*act_ids[NACT] = {"accelerate", "brake", "gearup", "geardown", "view", "extra"}, *btn_ids[NBTN] = {"rt", "lt", "rb", "lb", "y", "x", "a", "b", "ls", "rs", "back"};      // the first six are the original ones
+static const char*btn_names[NBTN] = {"Right trigger", "Left trigger", "Right shoulder", "Left shoulder", "Y / Triangle", "X / Square", "A / Cross", "B / Circle", "Left stick press", "Right stick press", "Back / Share"};
+static const char*act_name(int a, int title) { static const char*n[NACT] = {"Accelerate", "Brake", "Gear up", "Gear down", "Change view", "Rear-view mirror"}; return a == 5 && title == 0 ? "CD player" : n[a]; }
+
+struct Pad { string id, name; };
+
 struct Settings {
-    int title = 0, shape = 1; string folder[3]; bool fullscreen = false, widescreen = true, smooth = true; Size window = {1280, 720};
-    const vector<Size>&choices() const { return sizes[widescreen ? shape : 3]; }
+    int title = 0, shape = 1; string folder[3]; bool fullscreen = false, widescreen = true, smooth = true, upscale = false; Size window = {1280, 720}; int button[NACT] = {0, 1, 2, 3, 4, 5}; Pad pad;      // pad: the only controller the games use (no id: any), with its name for when it isn't connected
+    int shown() const { return widescreen ? shape : 0; }     // shape: the last wide one, which switching widescreen back on returns to
+    const vector<Size>&choices() const { return sizes[shown()]; }
     void load(const Ini&ini) {
-        for (int i = 0; i < 3; i++) { if (ini.get("launcher", "game") == titles[i].id) title = i; folder[i] = ini.get(titles[i].id, "folder"); if (ini.get("video", "shape") == shapes[i]) shape = i; }
-        fullscreen = ini.flag("video", "fullscreen", fullscreen); widescreen = ini.flag("video", "widescreen", widescreen); smooth = ini.flag("video", "smooth", smooth);
+        for (int i = 0; i < 3; i++) { if (ini.get("launcher", "game") == titles[i].id) title = i; folder[i] = ini.get(titles[i].id, "folder"); if (i && ini.get("video", "shape") == shapes[i]) shape = i; }
+        fullscreen = ini.flag("video", "fullscreen", fullscreen); widescreen = ini.flag("video", "widescreen", widescreen); smooth = ini.flag("video", "smooth", smooth); upscale = ini.flag("video", "upscale", upscale);
+        for (int a = 0; a < NACT; a++) for (int b = 0; b < NBTN; b++) if (ini.get("controller", act_ids[a]) == btn_ids[b]) button[a] = b;
+        pad = {ini.get("controller", "use"), ini.get("controller", "name")};
         Size s; if (sscanf(ini.get("video", "window").c_str(), "%dx%d", &s.w, &s.h) == 2) window = s;
         auto&c = choices(); if (std::find(c.begin(), c.end(), window) == c.end()) window = c[1];
     }
     void store(Ini&ini) const {
         ini.set("launcher", "game", titles[title].id); for (int i = 0; i < 3; i++) if (!folder[i].empty()) ini.set(titles[i].id, "folder", folder[i]);
         ini.set("video", "fullscreen", fullscreen ? "1" : "0"); ini.set("video", "widescreen", widescreen ? "1" : "0"); ini.set("video", "shape", shapes[shape]);
-        ini.set("video", "window", std::to_string(window.w) + "x" + std::to_string(window.h)); ini.set("video", "smooth", smooth ? "1" : "0");
+        ini.set("video", "window", std::to_string(window.w) + "x" + std::to_string(window.h)); ini.set("video", "smooth", smooth ? "1" : "0"); ini.set("video", "upscale", upscale ? "1" : "0");
+        for (int a = 0; a < NACT; a++) ini.set("controller", act_ids[a], btn_ids[button[a]]);
+        ini.set("controller", "use", pad.id); ini.set("controller", "name", pad.name);
     }
-    void reshape(bool wide, int s) { auto&a = choices(); size_t i = (size_t)(std::find(a.begin(), a.end(), window) - a.begin()); if (i >= a.size()) i = 1; widescreen = wide; shape = s; auto&b = choices(); window = b[min(i, b.size() - 1)]; } // another shape keeps the closest size
+    /// The action that had the button until now gets the other one, so that no button does two things.
+    void assign(int a, int b) { for (int o = 0; o < NACT; o++) if (o != a && button[o] == b) button[o] = button[a]; button[a] = b; }
+    bool original() const { for (int a = 0; a < NACT; a++) if (button[a] != a) return false; return true; }
+    string buttons() const { string o; for (int a = 0; a < NACT; a++) o += string(a ? "," : "") + act_ids[a] + "=" + btn_ids[button[a]]; return o; }
+    void reshape(int s) { auto&a = choices(); size_t i = (size_t)(std::find(a.begin(), a.end(), window) - a.begin()); if (i >= a.size()) i = 1; widescreen = s != 0; if (s) shape = s; auto&b = choices(); window = b[min(i, b.size() - 1)]; } // another shape keeps the closest size
 };
 
 // ---- the game folders. Copied from Windows or DOS, their files can have names in any letter case.
@@ -140,12 +157,12 @@ struct Launcher {
         error = no.empty() ? quoted(top) + " is not a " + titles[s.title].name + " folder: it has no " + titles[s.title].program + "." : no;
     }
     vector<string> command() const {
-        vector<string> c = {program(s.title), "--game", folder, "--save", saves(), "--log", log, "--fps", s.smooth ? "60" : "original"};
-        if (s.fullscreen) c.insert(c.end(), {"--fullscreen", "--aspect", s.widescreen ? "screen" : "4:3"}); else c.insert(c.end(), {"--window", std::to_string(s.window.w) + "x" + std::to_string(s.window.h), "--aspect", s.widescreen ? shapes[s.shape] : "4:3"});
+        vector<string> c = {program(s.title), "--game", folder, "--save", saves(), "--log", log, "--fps", s.smooth ? "60" : "original"}; if (s.upscale) c.push_back("--upscale"); if (!s.original()) c.insert(c.end(), {"--pad", s.buttons()}); if (!s.pad.id.empty()) c.insert(c.end(), {"--controller", s.pad.id});
+        if (s.fullscreen) c.insert(c.end(), {"--fullscreen", "--aspect", s.widescreen ? "screen" : "4:3"}); else c.insert(c.end(), {"--window", std::to_string(s.window.w) + "x" + std::to_string(s.window.h), "--aspect", shapes[s.shown()]});
         string x = env("SCREAMER_ARGS"); for (size_t i = 0; i < x.size();) { size_t e = min(x.find('|', i), x.size()); c.push_back(x.substr(i, e - i)); i = e + 1; } return c;      // (tests)
     }
-    bool play() {
-        if (game) return false; look(); if (state != Ready) return false; save(); error.clear(); std::error_code ec; fs::create_directories(saves(), ec);
+    bool play(bool keep = true) {
+        if (game) return false; look(); if (state != Ready) return false; if (keep) save(); error.clear(); std::error_code ec; fs::create_directories(saves(), ec);
         vector<string> c = command(); vector<const char*> a; for (auto&x : c) a.push_back(x.c_str()); a.push_back(nullptr); game = SDL_CreateProcess(a.data(), false); if (!game) error = string("Couldn\u2019t start the game (") + SDL_GetError() + ")."; return game != nullptr;
     }
     /// True when the game has just ended.
@@ -159,10 +176,10 @@ struct Launcher {
         case Gone: return "The game folder isn\u2019t there any more: " + folder.string() + ". Is its drive connected?";
         default: return why; }
     }
-    string note() const { return string(s.widescreen ? "Races show more of the track at the sides. Menus stay 4:3. " : "Everything is shown in 4:3, as on DOS. ") + (s.smooth ? "Races run at 60 frames a second." : "Races run at the original rate: 50 steps a second, 33 in Rally."); }
+    string note() const { return string(s.widescreen ? "Races show more of the track at the sides. Menus stay 4:3. " : "Everything is shown in 4:3, as on DOS. ") + (s.smooth ? "Races run at 60 frames a second." : "Races run at the original rate: 50 steps a second, 33 in Rally.") + (!s.upscale ? "" : s.title == 0 ? " The whole picture is redrawn at twice its size." : " Textures are redrawn at twice their size."); }
 };
 
-// ---- drawing: one picture, coordinates in units of the 740 x 706 window
+// ---- drawing: one picture, coordinates in units of the 740 x 740 window
 struct Color { float r, g, b, a = 255; }; struct Rect { double x, y, w, h; bool has(double px, double py) const { return px >= x && py >= y && px < x + w && py < y + h; } Rect in(double d) const { return {x + d, y + d, w - 2 * d, h - 2 * d}; } };
 static const Color back{8, 13, 31}, accent{219, 51, 23}, soft{40, 46, 66}, line{74, 82, 106}, white{240, 242, 247}, grey{164, 171, 190}, warm{255, 140, 115};
 struct Font { string data; stbtt_fontinfo f; bool load(const fs::path&p) { data = slurp(p); return !data.empty() && stbtt_InitFont(&f, (const unsigned char*)data.data(), 0); } };
@@ -207,19 +224,35 @@ static void draw_art(Canvas&g, const Picture&p, Rect r, double fade) {
         if (n <= 0) continue; float t = (float)std::clamp((y - H_ + fade * g.k) / (fade * g.k), 0., 1.); auto m = [&](int i, float b) { float v = (float)(c[i] / n); return v + (b - v) * t; }; g.put(x0 + x, y0 + y, {m(0, back.r), m(1, back.g), m(2, back.b)}, 1); } }
 
 // ---- the window
-constexpr int TITLE = 10, MODE = 20, SHAPE = 30, SIZE_ = 40, WIDE = 41, SMOOTH = 42, FOLDER = 50, SAVES = 51, PLAY = 52, W = 740, H = 706, HEAD = 416, ROWS = 14;
-static const int all[] = {TITLE, TITLE + 1, TITLE + 2, MODE, MODE + 1, SHAPE, SHAPE + 1, SHAPE + 2, SIZE_, WIDE, SMOOTH, FOLDER, SAVES, PLAY};
+constexpr int TITLE = 10, MODE = 20, SHAPE = 30, SIZE_ = 40, WIDE = 41, SMOOTH = 42, UPSCALE = 43, FOLDER = 50, SAVES = 51, PLAY = 52, ACT = 60, RESET = 66, DEVICE = 67, PAD = 70, W = 740, H = 740, HEAD = 416, ROWS = 14;
+static const int all[] = {TITLE, TITLE + 1, TITLE + 2, PAD, MODE, MODE + 1, SHAPE, SHAPE + 1, SHAPE + 2, SIZE_, WIDE, SMOOTH, UPSCALE, DEVICE, ACT, ACT + 1, ACT + 4, ACT + 2, ACT + 3, ACT + 5, RESET, FOLDER, SAVES, PLAY};
 static Launcher*L; static SDL_Window*win; static SDL_Renderer*ren; static SDL_Texture*tex; static Canvas can; static int focus = PLAY, pressed, hover, listed = -1; static bool keys, dirty = true; static Uint32 CHOSEN;
-static bool menu; static bool browsing; static fs::path here; static vector<fs::path> dirs; static int sel, top; // the list of window sizes; a folder list for desktops without a folder dialog
+static int menu; static bool browsing, controller; static fs::path here; static vector<fs::path> dirs; static int sel, top; // the control whose list is open; whether the controller's page is shown; a folder list for desktops without a folder dialog
 static bool ready() { return L->state == Launcher::Ready; }
-static bool visible(int id) { return id == PLAY || id == SAVES ? ready() : id != FOLDER || L->state != Launcher::NotBuilt; }
-static bool enabled(int id) { int g = id / 10 * 10; return visible(id) && !(g == SHAPE && (L->s.fullscreen || !L->s.widescreen)) && !(id == SIZE_ && L->s.fullscreen); }
+// The connected controllers, while the controller's page is shown and no game runs. They are only listed, never opened.
+static vector<Pad> pads; static bool watching;
+static void list_pads() {
+    vector<Pad> v; int n = 0; SDL_JoystickID*id = watching ? SDL_GetGamepads(&n) : nullptr; for (int i = 0; id && i < n; i++) { char w[48]; int nth = pad_id(id, i, w, sizeof w); const char*q = SDL_GetGamepadNameForID(id[i]); string t = q && *q ? q : "Controller"; for (char&c : t) if ((unsigned char)c < 32) c = ' '; if (nth > 1) t += " (" + std::to_string(nth) + ")"; v.push_back({w, t}); }
+    SDL_free(id); pads = v; dirty = true; }
+static void watch_pads(bool on) { if (on == watching) return; watching = on && SDL_InitSubSystem(SDL_INIT_GAMEPAD); if (!on) SDL_QuitSubSystem(SDL_INIT_GAMEPAD); if (on) list_pads(); }
+/// What the list of controllers offers: any, the connected ones, and the chosen one even when it isn't connected.
+static vector<Pad> pad_choices() { vector<Pad> v = {{"", "Any controller"}}; v.insert(v.end(), pads.begin(), pads.end()); const Pad&c = L->s.pad; for (auto&p : v) if (p.id == c.id) return v; v.push_back({c.id, c.name + (watching ? " (not connected)" : "")}); return v; }
+static int pad_now() { auto v = pad_choices(); int i = 0; while (v[(size_t)i].id != L->s.pad.id) i++; return i; }
+static void choose_pad(int i) { auto v = pad_choices(); if (v[(size_t)i].id != L->s.pad.id) L->s.pad = i ? v[(size_t)i] : Pad{}; }
+static bool is_act(int id) { return id >= ACT && id < ACT + NACT; }
+static bool visible(int id) { int g = id / 10 * 10; if (g == MODE || g == SHAPE || g == SIZE_) return !controller; if (g == ACT) return controller; return id == PAD || id == TITLE || id == TITLE + 1 || id == TITLE + 2 ? true : id == PLAY || id == SAVES ? ready() : id != FOLDER || L->state != Launcher::NotBuilt; }
+static bool enabled(int id) { int g = id / 10 * 10; return visible(id) && !((g == SHAPE || id == SIZE_) && L->s.fullscreen) && !(id == RESET && L->s.original()); }
 static Rect place(int id) {
-    int n = id % 10; switch (id / 10 * 10) { case TITLE: return n == 2 ? Rect{240, 432, 124, 34} : Rect{24 + n * 108., 432, 104, 34}; case MODE: return {182 + n * 86., 517, 84, 27}; case SHAPE: return {182 + n * 57.33, 551, 55.33, 27}; }
-    switch (id) { case SIZE_: return {182, 585, 170, 27}; case WIDE: return {656, 517, 60, 27}; case SMOOTH: return {656, 551, 60, 27}; case SAVES: return {W - 24 - 208, 644, 98, 34}; case PLAY: return {W - 24 - 104, 644, 104, 34}; }
-    return ready() ? Rect{W - 24 - 336, 644, 122, 34} : Rect{W - 24 - 190, 644, 190, 34}; }
+    if (is_act(id)) { static const int col[NACT] = {0, 0, 1, 1, 0, 1}, line_[NACT] = {0, 1, 0, 1, 2, 2}; int a = id - ACT; return {col[a] ? 546. : 182., 517. + line_[a] * 34, 170, 27}; }
+    if (id == RESET) return {W - 24 - 130, 482, 130, 27}; if (id == DEVICE) return {182, 482, 280, 27}; if (id == PAD) return {W - 24 - 170, 432, 170, 34};
+    int n = id % 10; switch (id / 10 * 10) { case TITLE: return n == 2 ? Rect{240, 432, 124, 34} : Rect{24 + n * 108., 432, 104, 34}; case MODE: return {182 + n * 86., 517, 84, 27}; case SHAPE: return n == 0 ? Rect{142, 551, 100, 27} : n == 1 ? Rect{244, 551, 52, 27} : Rect{298, 551, 54, 27}; }
+    switch (id) { case SIZE_: return {182, 585, 170, 27}; case WIDE: return {656, 517, 60, 27}; case SMOOTH: return {656, 551, 60, 27}; case UPSCALE: return {656, 585, 60, 27}; case SAVES: return {W - 24 - 208, 678, 98, 34}; case PLAY: return {W - 24 - 104, 678, 104, 34}; }
+    return ready() ? Rect{W - 24 - 336, 678, 122, 34} : Rect{W - 24 - 190, 678, 190, 34}; }
 static string dims(Size s) { return std::to_string(s.w) + " \u00d7 " + std::to_string(s.h); }
-static Rect menu_row(int i) { int n = (int)L->s.choices().size(); return {186, 581. - n * 26 + i * 26, 162, 26}; }
+static int menu_size() { return menu == SIZE_ ? (int)L->s.choices().size() : menu == DEVICE ? (int)pad_choices().size() : NBTN; }
+static string menu_text(int i) { return menu == SIZE_ ? dims(L->s.choices()[(size_t)i]) : menu == DEVICE ? pad_choices()[(size_t)i].name : btn_names[i]; }
+static int menu_now() { auto&c = L->s.choices(); return menu == SIZE_ ? (int)(std::find(c.begin(), c.end(), L->s.window) - c.begin()) : menu == DEVICE ? pad_now() : L->s.button[menu - ACT]; }
+static Rect menu_row(int i) { Rect r = place(menu); return {r.x + 4, r.y - 4 - menu_size() * 26 + i * 26, r.w - 8, 26}; }
 static Rect browse_row(int i) { return {60, 146. + i * 28, W - 120, 28}; }
 static const Rect b_cancel{W - 60 - 236, 582, 100, 34}, b_choose{W - 60 - 126, 582, 126, 34};
 static Color dim(Color c, float f) { return {c.r * f, c.g * f, c.b * f}; }
@@ -228,19 +261,21 @@ static void button(Canvas&g, Rect r, const string&t, bool on, bool off, bool dow
     g.box(r, 6, f); if (!on && !off) g.box(r, 6, line, 1); text(g, t, {r.x + 4, r.y, r.w - 8, r.h}, size, off ? Color{112, 118, 136} : white, bold, Center); if (ring) g.box(r.in(1.5), 5, white, 1.5); }
 static void paint(Canvas&g) {
     const Settings&s = L->s; g.box({-g.ox / g.k, -g.oy / g.k, g.w / g.k, g.h / g.k}, 0, back); draw_art(g, picture(s.title), {0, 0, W, HEAD}, 40);
-    text(g, "Display", {24, 484, 300, 24}, 17, white, true); text(g, "Graphics", {388, 484, 300, 24}, 17, white, true);
+    if (controller) { text(g, "Controller", {24, 484, 300, 24}, 17, white, true); for (int a = 0; a < NACT; a++) { Rect r = place(ACT + a); text(g, act_name(a, s.title), {r.x - 158, r.y - 1, 150, 28}, 13.5, white); }
+        text(g, string("The left stick steers, and Start opens the game\u2019s menu. In menus, A chooses and B goes back. A button that is taken already changes places.") + (s.pad.id.empty() ? "" : " The game uses only the chosen controller."), {24, 618, W - 48, 40}, 12.5, grey, false, Left, true); }
+    else { text(g, "Display", {24, 484, 300, 24}, 17, white, true); text(g, "Graphics", {388, 484, 300, 24}, 17, white, true);
     text(g, "Mode", {24, 516, 150, 28}, 13.5, white); text(g, "Window shape", {24, 550, 150, 28}, 13.5, white); text(g, "Window size", {24, 584, 150, 28}, 13.5, white);
-    text(g, "Widescreen races", {388, 516, 240, 28}, 13.5, white); text(g, "60 frames a second", {388, 550, 240, 28}, 13.5, white); text(g, L->note(), {388, 582, 328, 50}, 12.5, grey, false, Left, true);
-    double right = ready() ? 336 : 200, w = W - 48 - right - 12, y = 632; bool two = !L->error.empty() || !ready();
+    text(g, "Widescreen races", {388, 516, 240, 28}, 13.5, white); text(g, "60 frames a second", {388, 550, 240, 28}, 13.5, white); text(g, "Upscale 2x", {388, 584, 240, 28}, 13.5, white); text(g, L->note(), {24, 618, W - 48, 40}, 12.5, grey, false, Left, true); }
+    double right = ready() ? 336 : 200, w = W - 48 - right - 12, y = 666; bool two = !L->error.empty() || !ready();
     if (ready()) { if (!two) y += 8; text(g, L->status(), {24, y, w, 18}, 13.5, white); text(g, L->folder, {24, y + 19, w, 16}, 11.5, grey, false, Left, false, Middle); if (two) text(g, L->error, {24, y + 37, w, 34}, 11.5, warm, false, Left, true); }
     else { text(g, L->status(), {24, y, w, L->error.empty() ? 68. : 34.}, 12.5, white, false, Left, true); if (!L->error.empty()) text(g, L->error, {24, y + 36, w, 34}, 11.5, warm, false, Left, true); }
     for (int id : all) if (visible(id)) { Rect r = place(id); int group = id / 10 * 10, n = id - group; bool ring = keys && focus == id && !menu && !browsing, off = !enabled(id), over = hover == id && !browsing && !menu, down = pressed == id && over;
-        if (id == WIDE || id == SMOOTH) { bool on = id == WIDE ? s.widescreen : s.smooth; Rect q{r.x + r.w - 45, r.y + 2.5, 42, 22}; g.box(q, 11, over ? dim(on ? accent : soft, 1.15f) : on ? accent : soft); if (!on) g.box(q, 11, line, 1); g.box({on ? q.x + 23 : q.x + 3, q.y + 3, 16, 16}, 8, white); if (ring) g.box(q.in(-3), 14, white, 1.5); continue; }
-        if (id == SIZE_) { button(g, r, "", false, off, down, over || menu, ring, 12.5, false); Color ink = off ? Color{112, 118, 136} : white; text(g, dims(s.window), {r.x + 12, r.y, r.w - 30, r.h}, 12.5, ink); double cx = r.x + r.w - 15, cy = r.y + r.h / 2; g.stroke(cx - 4, cy - 2, cx, cy + 2, 1.5, ink); g.stroke(cx, cy + 2, cx + 4, cy - 2, 1.5, ink); continue; }
-        bool on = group == TITLE ? s.title == n : group == MODE ? s.fullscreen == (n == 1) : group == SHAPE ? s.shape == n : id == PLAY || (id == FOLDER && !ready());
-        string t = group == TITLE ? titles[n].name : group == MODE ? (n ? "Full screen" : "Window") : group == SHAPE ? shapes[n] : id == PLAY ? "Play" : id == SAVES ? "Show Saves" : ready() ? "Change Folder\u2026" : "Choose Game Folder\u2026";
-        button(g, r, t, on, off, down, over, ring, group == TITLE || group == FOLDER ? 13.5 : 12.5, id == PLAY); }
-    if (menu) { auto&c = s.choices(); Rect a = menu_row(0), m{a.x - 4, a.y - 4, a.w + 8, a.h * (double)c.size() + 8}; g.box(m, 7, soft); g.box(m, 7, line, 1); for (int i = 0; i < (int)c.size(); i++) { Rect r = menu_row(i); if (i == listed) g.box(r, 5, accent); text(g, dims(c[(size_t)i]), {r.x + 24, r.y, r.w - 24, r.h}, 12.5, white); if (c[(size_t)i] == s.window) g.box({r.x + 9, r.y + 10, 6, 6}, 3, white); } }
+        if (id == WIDE || id == SMOOTH || id == UPSCALE) { bool on = id == WIDE ? s.widescreen : id == SMOOTH ? s.smooth : s.upscale; Rect q{r.x + r.w - 45, r.y + 2.5, 42, 22}; g.box(q, 11, over ? dim(on ? accent : soft, 1.15f) : on ? accent : soft); if (!on) g.box(q, 11, line, 1); g.box({on ? q.x + 23 : q.x + 3, q.y + 3, 16, 16}, 8, white); if (ring) g.box(q.in(-3), 14, white, 1.5); continue; }
+        if (id == SIZE_ || id == DEVICE || is_act(id)) { button(g, r, "", false, off, down, over || menu == id, ring, 12.5, false); Color ink = off ? Color{112, 118, 136} : white; text(g, id == SIZE_ ? dims(s.window) : id == DEVICE ? pad_choices()[(size_t)pad_now()].name : string(btn_names[s.button[id - ACT]]), {r.x + 12, r.y, r.w - 30, r.h}, 12.5, ink); double cx = r.x + r.w - 15, cy = r.y + r.h / 2; g.stroke(cx - 4, cy - 2, cx, cy + 2, 1.5, ink); g.stroke(cx, cy + 2, cx + 4, cy - 2, 1.5, ink); continue; }
+        bool on = group == TITLE ? s.title == n : group == MODE ? s.fullscreen == (n == 1) : group == SHAPE ? s.shown() == n : id == PLAY || (id == FOLDER && !ready());
+        string t = group == TITLE ? titles[n].name : group == MODE ? (n ? "Full screen" : "Window") : group == SHAPE ? (n ? shapes[n] : "4:3 (original)") : id == PAD ? (controller ? "Display and Graphics" : "Controller\u2026") : id == RESET ? "Original Buttons" : id == PLAY ? "Play" : id == SAVES ? "Show Saves" : ready() ? "Change Folder\u2026" : "Choose Game Folder\u2026";
+        button(g, r, t, on, off, down, over, ring, group == TITLE || group == FOLDER || id == PAD ? 13.5 : 12.5, id == PLAY); }
+    if (menu) { int c = menu_size(); Rect a = menu_row(0), m{a.x - 4, a.y - 4, a.w + 8, a.h * c + 8}; g.box(m, 7, soft); g.box(m, 7, line, 1); for (int i = 0; i < c; i++) { Rect r = menu_row(i); if (i == listed) g.box(r, 5, accent); text(g, menu_text(i), {r.x + 24, r.y, r.w - 24, r.h}, 12.5, white); if (i == menu_now()) g.box({r.x + 9, r.y + 10, 6, 6}, 3, white); } }
     if (browsing) { g.box({0, 0, W, H}, 0, {0, 0, 0, 150}); g.box({40, 60, W - 80, 576}, 10, back); g.box({40, 60, W - 80, 576}, 10, line, 1);
         text(g, string("Choose your ") + titles[s.title].name + " folder (the one with " + titles[s.title].program + ")", {60, 74, W - 120, 26}, 15, white, true); text(g, here, {60, 104, W - 120, 22}, 12.5, grey, false, Left, false, Middle);
         for (int i = 0; i < ROWS && top + i <= (int)dirs.size(); i++) { int n = top + i; Rect r = browse_row(i); if (n == sel) g.box({r.x - 6, r.y, r.w + 12, r.h}, 5, accent); text(g, n ? dirs[(size_t)n - 1].filename().string() : string("\u2039  Up one folder"), {r.x + 4, r.y, r.w - 8, r.h}, 13.5, white); }
@@ -260,18 +295,19 @@ static void choose() {
 static string url(const fs::path&p) { string o = "file://"; for (unsigned char c : p.string()) if (isalnum(c) || strchr("/-_.~", c)) o += (char)c; else { char t[4]; snprintf(t, 4, "%%%02X", c); o += t; } return o; }
 static void command(int id) {
     Settings&s = L->s; if (L->game || !enabled(id)) return; int n = id % 10;
-    if (id >= TITLE && id < TITLE + 3) { s.title = n; L->error.clear(); L->look(); } else if (id == MODE || id == MODE + 1) s.fullscreen = n == 1; else if (id >= SHAPE && id < SHAPE + 3) s.reshape(true, n); else if (id == WIDE) s.reshape(!s.widescreen, s.shape); else if (id == SMOOTH) s.smooth = !s.smooth;
-    else if (id == SIZE_) { menu = true; auto&c = s.choices(); listed = (int)(std::find(c.begin(), c.end(), s.window) - c.begin()); refresh(); return; }
+    if (id >= TITLE && id < TITLE + 3) { s.title = n; L->error.clear(); L->look(); } else if (id == MODE || id == MODE + 1) s.fullscreen = n == 1; else if (id >= SHAPE && id < SHAPE + 3) s.reshape(n); else if (id == WIDE) s.reshape(s.widescreen ? 0 : s.shape); else if (id == SMOOTH) s.smooth = !s.smooth; else if (id == UPSCALE) s.upscale = !s.upscale; else if (id == PAD) { controller = !controller; watch_pads(controller); refresh(); return; }
+    else if (id == RESET) { for (int a = 0; a < NACT; a++) s.button[a] = a; focus = PAD; }
+    else if (id == SIZE_ || id == DEVICE || is_act(id)) { menu = id; listed = menu_now(); refresh(); return; }
     else if (id == FOLDER) { choose(); return; } else if (id == SAVES) { std::error_code e; fs::create_directories(L->saves(), e); if (!SDL_OpenURL(url(L->saves()).c_str())) L->error = "The saves are in " + L->saves().string() + "."; refresh(); return; }
-    else if (id == PLAY) { if (L->play()) SDL_HideWindow(win); refresh(); return; }
+    else if (id == PLAY) { if (L->play()) { SDL_HideWindow(win); watch_pads(false); } refresh(); return; }
     L->save(); refresh(); }
-static void pick(int i) { auto&c = L->s.choices(); if (i >= 0 && i < (int)c.size()) { L->s.window = c[(size_t)i]; L->save(); } menu = false; refresh(); }
+static void pick(int i) { if (i >= 0 && i < menu_size()) { if (menu == SIZE_) L->s.window = L->s.choices()[(size_t)i]; else if (menu == DEVICE) choose_pad(i); else L->s.assign(menu - ACT, i); L->save(); } menu = 0; refresh(); }
 static void accept_dir() { browsing = false; L->use(sel > 0 ? dirs[(size_t)sel - 1] : here); refresh(); }
 static void open_row() { if (sel > 0) enter(fs::path(dirs[(size_t)sel - 1])); else if (here.has_relative_path()) enter(here.parent_path()); }
 static void key(const SDL_KeyboardEvent&e) {
     SDL_Keycode k = e.key; dirty = true; bool go = k == SDLK_RETURN || k == SDLK_KP_ENTER, act = go || k == SDLK_SPACE; int step = k == SDLK_DOWN || k == SDLK_RIGHT ? 1 : k == SDLK_UP || k == SDLK_LEFT ? -1 : 0;
     if (browsing) { int n = (int)dirs.size(); if (k == SDLK_ESCAPE) browsing = false; else if (k == SDLK_BACKSPACE) { sel = 0; open_row(); } else if (k == SDLK_RIGHT || k == SDLK_LEFT) { if (k == SDLK_LEFT) sel = 0; open_row(); } else if (step) sel = std::clamp(sel + step, 0, n); else if (k == SDLK_PAGEDOWN || k == SDLK_PAGEUP) sel = std::clamp(sel + (k == SDLK_PAGEDOWN ? ROWS : -ROWS), 0, n); else if (go) accept_dir(); top = std::clamp(top, max(0, sel - ROWS + 1), sel); return; }
-    if (menu) { int n = (int)L->s.choices().size(); if (k == SDLK_ESCAPE || k == SDLK_TAB) menu = false; else if (step) listed = (listed + step + n) % n; else if (act) pick(listed); return; }
+    if (menu) { int n = menu_size(); if (k == SDLK_ESCAPE || k == SDLK_TAB) menu = 0; else if (step) listed = (listed + step + n) % n; else if (act) pick(listed); return; }
     keys = true; int n = (int)std::size(all), i = (int)(std::find(all, all + n, focus) - all), group = focus / 10 * 10;
     if (k == SDLK_TAB) { int d = e.mod & SDL_KMOD_SHIFT ? n - 1 : 1; do i = (i + d) % n; while (!enabled(all[i])); focus = all[i]; }
     else if (step) { for (int j = 0; j < n; j++) { i = (i + step + n) % n; if (all[i] / 10 * 10 == group && enabled(all[i])) break; } if (all[i] / 10 * 10 == group) focus = all[i]; if (group < SIZE_) command(focus); }
@@ -281,7 +317,7 @@ static void mouse(const SDL_Event&e) {
     if (e.type == SDL_EVENT_MOUSE_WHEEL) { if (browsing) { top = std::clamp(top - (int)lroundf(e.wheel.y * 3), 0, max(0, (int)dirs.size() + 1 - ROWS)); dirty = true; } return; }
     if (e.type == SDL_EVENT_MOUSE_MOTION) at(e.motion.x, e.motion.y); else at(e.button.x, e.button.y); bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == 1, up = e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.button == 1;
     if (browsing) { if (down) { if (b_cancel.has(x, y)) browsing = false; else if (b_choose.has(x, y)) { accept_dir(); return; } else for (int i = 0; i < ROWS && top + i <= (int)dirs.size(); i++) if (browse_row(i).has(x, y)) { sel = top + i; if (!sel || e.button.clicks > 1) open_row(); break; } dirty = true; } return; }
-    if (menu) { int on = -1; for (int i = 0; i < (int)L->s.choices().size(); i++) if (menu_row(i).has(x, y)) on = i; if (on >= 0 && on != listed) { listed = on; dirty = true; } if (down) { if (on >= 0) pick(on); else { menu = false; dirty = true; } } return; }
+    if (menu) { int on = -1; for (int i = 0; i < menu_size(); i++) if (menu_row(i).has(x, y)) on = i; if (on >= 0 && on != listed) { listed = on; dirty = true; } if (down) { if (on >= 0) pick(on); else { menu = 0; dirty = true; } } return; }
     int on = 0; for (int id : all) if (enabled(id) && place(id).has(x, y)) on = id; if (on != hover) { hover = on; dirty = true; }
     if (down) { pressed = on; if (on) focus = on; keys = false; dirty = true; } if (up) { int p = pressed; pressed = 0; dirty = true; if (p && p == on) command(p); } }
 static bool handle(const SDL_Event&e) {
@@ -291,19 +327,21 @@ static bool handle(const SDL_Event&e) {
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED: return L->game != nullptr;
     case SDL_EVENT_KEY_DOWN: key(e.key); break;
     case SDL_EVENT_MOUSE_MOTION: case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: case SDL_EVENT_MOUSE_WHEEL: mouse(e); break;
-    case SDL_EVENT_DROP_FILE: L->use(e.drop.data); menu = browsing = false; refresh(); break;
+    case SDL_EVENT_GAMEPAD_ADDED: case SDL_EVENT_GAMEPAD_REMOVED: if (watching) { if (menu == DEVICE) menu = 0; list_pads(); } break;
+    case SDL_EVENT_DROP_FILE: L->use(e.drop.data); menu = 0; browsing = false; refresh(); break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED: if (!L->game) { L->look(); refresh(); } break;      // a drive connected or removed meanwhile
     case SDL_EVENT_WINDOW_EXPOSED: case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: case SDL_EVENT_WINDOW_SHOWN: case SDL_EVENT_RENDER_TARGETS_RESET: dirty = true; break; }
     return true; }
 /// The game has ended: back to choose another one or to quit.
-static bool after_game() { if (!L->ended()) return false; SDL_ShowWindow(win); SDL_RaiseWindow(win); refresh(); return true; }
+static bool after_game() { if (!L->ended()) return false; watch_pads(controller); SDL_ShowWindow(win); SDL_RaiseWindow(win); refresh(); return true; }
 /// GNOME leaves title bars to the programs. Without the library that draws them (part of Ubuntu's desktop) the window goes through XWayland, where GNOME draws them.
 static void title_bars() {
     if (!env("SDL_VIDEO_DRIVER").empty() || !env("SDL_VIDEODRIVER").empty() || env("WAYLAND_DISPLAY").empty() || env("DISPLAY").empty() || env("XDG_CURRENT_DESKTOP").find("GNOME") == string::npos) return;
     void*d = dlopen("libdecor-0.so.0", RTLD_LAZY); if (d) dlclose(d); bool plug = false; for (const char*p : {"/usr/lib/x86_64-linux-gnu/libdecor/plugins-1", "/usr/lib64/libdecor/plugins-1", "/usr/lib/libdecor/plugins-1"}) if (!entries(p).empty()) plug = true;
     if (!d || !plug) SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "SDL_VIDEO_DRIVER", "x11", true); }
+static void surroundings() { title_bars(); SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "SDL_APP_ID", "screamer", true); }      // (the games inherit the environment)
 static bool open_window() {
-    title_bars(); SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "SDL_APP_ID", "screamer", true); SDL_SetAppMetadata("Screamer", "1.0", "screamer"); SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1"); // (the games inherit the environment)
+    surroundings(); SDL_SetAppMetadata("Screamer", "1.0", "screamer"); SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
     if (!SDL_Init(SDL_INIT_VIDEO)) { fprintf(stderr, "Screamer: no display (%s)\n", SDL_GetError()); return false; } CHOSEN = SDL_RegisterEvents(1); x11_errors();
     if (!fonts[0].load(own_dir() / "Roboto-Regular.ttf") || !fonts[1].load(own_dir() / "Roboto-Bold.ttf")) { fprintf(stderr, "Screamer: its fonts are missing\n"); return false; }
     SDL_DisplayID d = SDL_GetPrimaryDisplay(); double k = max(1.f, SDL_GetDisplayContentScale(d)); SDL_Rect u; if (SDL_GetDisplayUsableBounds(d, &u) && u.h > 300) k = min(k, min((u.h - 48) / (double)H, u.w / (double)W));     // less on a display too low for the whole window
@@ -312,7 +350,15 @@ static bool open_window() {
 #ifdef LAUNCHER_TEST
 #include "../tests/launcher_test_linux.cpp"
 #else
-int main(int, char**) {
+/// Started by another launcher (recomplauncher.json): --play=screamer1|screamer2|rally --game=FOLDER starts that game at once, without the window, and
+/// ends with it. The settings are those of Screamer.ini, which is only read. -1: no game was asked for; 20: it can't be started.
+static int direct(int n, char**a) {
+    string id, dir; for (int i = 1; i < n; i++) { string x = a[i]; if (x.starts_with("--play=")) id = x.substr(7); else if (x.starts_with("--game=")) dir = x.substr(7); } if (id.empty()) return -1;
+    Launcher l; int t = 0; while (t < 3 && titles[t].id != id) t++;
+    if (t < 3) { l.s.title = t; if (!dir.empty()) l.s.folder[t] = dir; if (env("RECOMPLAUNCHER_MODE") == "bigpicture") l.s.fullscreen = true; surroundings(); int code = 0; if (l.play(false)) { SDL_WaitProcess(l.game, true, &code); return code < 0 ? 128 - code : code; } }
+    string why = t == 3 ? "There is no game called \u201c" + id + "\u201d." : l.error.empty() ? l.status() : l.error; fprintf(stderr, "%s\n", why.c_str()); std::ofstream(l.log, std::ios::app) << why << "\n"; return 20; }
+int main(int n, char**a) {
+    if (int r = direct(n, a); r != -1) return r;
     Launcher la; L = &la; if (!open_window()) return 1; SDL_Event e;
     for (;;) { if (SDL_WaitEventTimeout(&e, L->game ? 100 : 1000)) do if (!handle(e)) { SDL_Quit(); return 0; } while (SDL_PollEvent(&e)); after_game(); if (dirty && !L->game) show(); } }
 #endif

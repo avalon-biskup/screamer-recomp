@@ -5,7 +5,7 @@ no(){ echo "$n: PROBLEM: $*"; bad=1; }; pic(){ import -window root "$O/o/$n-$1.p
 Xvfb :7 -screen 0 1600x1000x24 +extension GLX >/dev/null 2>&1 & for i in $(seq 40); do xdpyinfo >/dev/null 2>&1 && break; sleep .1; done; openbox >/dev/null 2>&1 & sleep 1
 [ $how = extract ] && export APPIMAGE_EXTRACT_AND_RUN=1; export SCREAMER_ARGS="--mute|--script|$O/script"; ./Screamer-x86_64.AppImage > "$O/o/$n.out" 2>&1 & P=$!
 for i in $(seq 60); do W=$(xdotool search --onlyvisible --name '^Screamer$' 2>/dev/null | head -1); [ -n "$W" ] && break; sleep .3; done; [ -n "$W" ] || { no "no launcher window"; cat "$O/o/$n.out"; exit 1; }
-sleep 1; xdotool mousemove --window $W $bx 449 click 1; sleep 1; pic 1; xdotool mousemove --window $W 664 661 click 1; echo "$n: launcher up ($how)"
+sleep 1; xdotool mousemove --window $W $bx 449 click 1; sleep 1; pic 1; xdotool mousemove --window $W 664 695 click 1; echo "$n: launcher up ($how)"
 for i in $(seq 40); do grep -q '^gl:' "$G/game.log" 2>/dev/null && break; sleep .5; done; sleep 5; pic 2; g=$(xdotool getactivewindow); [ -n "$g" ] && [ "$g" != "$W" ] || no "no game window"
 xdotool windowsize $g 1000 700; sleep 2; pic 3; xdotool getwindowgeometry $g | tail -1; xdotool key --clearmodifiers alt+Return; sleep 3; pic 4; xdotool getwindowgeometry $g | tail -1; xdotool key alt+Return; sleep 2; pic 5; xdotool getwindowgeometry $g | tail -1
 for i in $(seq 60); do pgrep -x "$n" >/dev/null || break; sleep .5; done; pgrep -x "$n" >/dev/null && no "the game did not end"      # (Screamer's own window has the launcher's title)

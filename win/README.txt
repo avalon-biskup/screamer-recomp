@@ -20,8 +20,9 @@ KEYS
 
 CONTROLLERS (Xbox, PlayStation, Switch and others)
   Left stick steers, right trigger accelerates, left trigger brakes, shoulder buttons change gear, Y changes the view,
-  X is the mirror, Start pauses. In menus: A chooses, B goes back.
+  X is the mirror (the CD player in Screamer), Start pauses. In menus: A chooses, B goes back.
+  "Controller..." in the launcher changes the buttons, and chooses one controller if several are connected.
 
-Settings, saved games and the log (game.log) are in %APPDATA%\Screamer.
+Settings, saved games and the logs (game.log; game-1.log to game-5.log are those of earlier games) are in %APPDATA%\Screamer.
 
 This folder contains code and pictures from the games: keep it to yourself.

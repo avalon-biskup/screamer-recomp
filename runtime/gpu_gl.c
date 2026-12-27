@@ -54,6 +54,20 @@ static const char fs_3[]=BLOCK "noperspective in vec4 ic;noperspective in vec3 i
 " o.rgb=c3(cc.x,cc.y,cl,co,al,ao,tx.a,tx.rgb,(flags.x&1u)!=0u);o.a=c1(ac.x,ac.y,al,ao,tx.a,(flags.x&2u)!=0u);\n"
 " if(!atest(flags.z,o.a,float(flags.w)))discard;\n"
 " if(fog.a>1.5)o.rgb=mix(o.rgb,fog.rgb,fogw(1/max(iw,1e-6)));else if(fog.a>0.5)o.rgb=mix(o.rgb,fog.rgb,it.a);}";
+// Twice the size (--upscale): xBR, the same as in gpu.m, which explains it; here a rectangle is drawn into the larger texture
+static const char fs_xbr[]="out vec4 o;uniform int cl;\n"
+"vec4 px(ivec2 p){ivec2 s=textureSize(x,0);p.x=(cl&1)!=0?clamp(p.x,0,s.x-1):(p.x%s.x+s.x)%s.x;p.y=(cl&2)!=0?clamp(p.y,0,s.y-1):(p.y%s.y+s.y)%s.y;return texelFetch(x,p,0);}\n"
+"float ds(vec4 a,vec4 b){vec4 d=a-b;float y=dot(d.rgb,vec3(.299,.587,.114));return abs(y)*48+abs((d.b-y)*.56)*7+abs((d.r-y)*.71)*6+abs(d.a)*48;}\n"
+"bool ne(vec4 a,vec4 b){return ds(a,b)>.6;}\n"
+"struct C{vec4 c;float own,side1,side2;};\n"
+"C corner(ivec2 p,ivec2 u,ivec2 v){\n"
+"#define P(i,j) px(p+u*(i)+v*(j))\n"
+" vec4 E=P(0,0),F=P(1,0),H=P(0,1),I=P(1,1),B=P(0,-1),D=P(-1,0),Cc=P(1,-1),G=P(-1,1),F4=P(2,0),I4=P(2,1),H5=P(0,2),I5=P(1,2);C r=C(E,0,0,0);\n"
+" if(!ne(E,H)||!ne(E,F))return r;float a=ds(E,Cc)+ds(E,G)+ds(I,F4)+ds(I,H5)+4*ds(H,F),b=ds(H,D)+ds(H,I5)+ds(F,I4)+ds(F,B)+4*ds(E,I);if(a>b)return r;\n"
+" r.c=ds(E,F)<=ds(E,H)?F:H;r.own=.5;if(a>=b)return r;if(!((ne(F,B)&&ne(H,D))||(!ne(E,I)&&ne(F,I4)&&ne(H,I5))||!ne(E,G)||!ne(E,Cc)))return r;\n"
+" float ke=ds(F,G),ki=ds(H,Cc);bool l=2*ke<=ki&&ne(E,G)&&ne(D,G),t=ke>=2*ki&&ne(E,Cc)&&ne(B,Cc);if(l&&t){r.own=.85;r.side1=r.side2=.25;}else if(l){r.own=.75;r.side1=.25;}else if(t){r.own=.75;r.side2=.25;}return r;}\n"
+"void main(){ivec2 g=ivec2(gl_FragCoord.xy),p=g/2,s=(g&1)*2-1,u=ivec2(s.x,0),v=ivec2(0,s.y);vec4 c=px(p);C a=corner(p,u,v),b=corner(p,-u,v),d=corner(p,u,-v);\n"
+" c=mix(c,b.c,b.side1);c=mix(c,d.c,d.side2);o=mix(c,a.c,a.own);}";
 static GLuint shader(GLenum k,const char*a,const char*b){ const char*s[3]={head_,a,b}; GLuint h=gCreateShader(k); gShaderSource(h,3,s,0); gCompileShader(h); GLint ok; gGetShaderiv(h,GL_COMPILE_STATUS,&ok); if(!ok){ char l[2000]; gGetShaderInfoLog(h,sizeof l,0,l); fprintf(stderr,"gl: shader: %s\n",l); return 0; } return h; }
 static GLuint program(const char*v,const char*f){ GLuint a=shader(GL_VERTEX_SHADER,"",v),b=shader(GL_FRAGMENT_SHADER,common_,f),p=gCreateProgram(); if(!a||!b)return 0; gAttachShader(p,a); gAttachShader(p,b); gLinkProgram(p); GLint ok; gGetProgramiv(p,GL_LINK_STATUS,&ok); if(!ok){ char l[2000]; gGetProgramInfoLog(p,sizeof l,0,l); fprintf(stderr,"gl: program: %s\n",l); return 0; } gUseProgram(p); gUniform1i(gGetUniformLocation(p,"x"),0); return p; }
 static GLuint texture(int w,int h,GLint inner,GLenum fmt,int levels,const uint32_t*const*px){ GLuint t; gGenTextures(1,&t); gBindTexture(GL_TEXTURE_2D,t); for(int k=0;k<levels;k++)gTexImage2D(GL_TEXTURE_2D,k,inner,w>>k?w>>k:1,h>>k?h>>k:1,0,fmt,GL_UNSIGNED_BYTE,px?px[k]:0); gTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,levels-1); return t; }
@@ -92,7 +106,13 @@ static void leave(void){ pic[line[lh].p].shown--; lh=(lh+1)%NP; ln--; }      // 
 static int fresh(void){ pthread_mutex_lock(&mx); int i=cur; for(int k=0;k<NP;k++){ i=(i+1)%NP; if(!pic[i].shown)break; } pthread_mutex_unlock(&mx); if(pic[i].ok){ gDeleteSync(pic[i].ok); pic[i].ok=0; } return cur=i; }  // the oldest that nobody is looking at
 static void finished(struct pic*p,float asp,int sm){ p->asp=asp; p->sm=sm; p->ok=gFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0); gFlush(); err("picture"); }
 static void size(struct pic*p,int w,int h){ if(p->w==w&&p->h==h)return; if(p->t)gDeleteTextures(1,&p->t); p->t=texture(w,h,GL_RGBA8,GL_BGRA,1,0); if(!p->f)p->f=target(p->t); else { gBindFramebuffer(GL_FRAMEBUFFER,p->f); gFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,p->t,0); } p->w=w; p->h=h; }
-void gpu_image(const uint32_t*px,int w,int h,float aspect,int smooth){ struct pic*p=&pic[fresh()]; size(p,w,h); gBindTexture(GL_TEXTURE_2D,p->t); gTexSubImage2D(GL_TEXTURE_2D,0,0,0,w,h,GL_BGRA,GL_UNSIGNED_BYTE,px); finished(p,aspect,smooth); }
+static GLuint p_x; static GLint u_cl;
+static int can_twice(int w,int h){ if(!opt_upscale||w<8||h<8||w>1024||h>1024)return 0; static int tried; if(!tried){ tried=1; p_x=program(vs_blit,fs_xbr); if(p_x)u_cl=gGetUniformLocation(p_x,"cl"); else fprintf(stderr,"gl: no upscaling\n"); } return p_x!=0; }
+// Texture a, w x h, into framebuffer f. What is written down sets all it needs when it is drawn (flush), so nothing has to be put back.
+static void twice(GLuint a,GLuint f,int w,int h,int edge){ gBindFramebuffer(GL_FRAMEBUFFER,f); gViewport(0,0,2*w,2*h); gDisable(GL_SCISSOR_TEST); gDisable(GL_BLEND); gColorMask(1,1,1,1); gUseProgram(p_x); gUniform1i(u_cl,edge); gBindVertexArray(vao0); gBindSampler(0,0); gBindTexture(GL_TEXTURE_2D,a); gDrawArrays(GL_TRIANGLES,0,3); }
+void gpu_image(const uint32_t*px,int w,int h,float aspect,int smooth){ struct pic*p=&pic[fresh()];
+    if(can_twice(w,h)){ static GLuint in; static int iw,ih; if(iw!=w||ih!=h){ if(in)gDeleteTextures(1,&in); in=texture(w,h,GL_RGBA8,GL_BGRA,1,0); iw=w; ih=h; } gBindTexture(GL_TEXTURE_2D,in); gTexSubImage2D(GL_TEXTURE_2D,0,0,0,w,h,GL_BGRA,GL_UNSIGNED_BYTE,px); size(p,2*w,2*h); twice(in,p->f,w,h,3); finished(p,aspect,smooth); return; }
+    size(p,w,h); gBindTexture(GL_TEXTURE_2D,p->t); gTexSubImage2D(GL_TEXTURE_2D,0,0,0,w,h,GL_BGRA,GL_UNSIGNED_BYTE,px); finished(p,aspect,smooth); }
 static void*shower(void*q){ (void)q; if(!SDL_GL_MakeCurrent(win,dctx)){ bad("display"); return 0; } if(!SDL_GL_SetSwapInterval(1))bad("vsync"); GLuint va; gGenVertexArrays(1,&va); gBindVertexArray(va); gUseProgram(p_blit); gBindSampler(0,lin); gDisable(GL_DITHER);
     for(;;){ pthread_mutex_lock(&mx);
         for(;;){ while(!ln)pthread_cond_wait(&cv,&mx); uint64_t n=real_ns(),at=line[lh].at; if(at<=n+200000)break; uint64_t d=at-n>1000000?1000000:at-n; pthread_mutex_unlock(&mx); nap_real(d); pthread_mutex_lock(&mx); }
@@ -142,7 +162,12 @@ void gpu_scene(int w,int h,float ext,int lines){ int nw=(int)lrint((w+2*ext)*lin
 static void need(void){ if(!buf[0])gpu_scene(gw,gh,gext,960); }
 static void drop(GLuint t){ if(t){ ROOM(gone,ngone,agone,1); gone[ngone++]=t; } }       // (what was written down may still need it)
 static int entry(int no,GLuint t){ if(!no){ if(nfree)no=(int)freeids[--nfree]; else { if(!ntex)ntex=1; ROOM(texs,ntex,atex,1); texs[ntex]=t; return ntex++; } } drop(texs[no]); texs[no]=t; return no; }
-int gpu_tex(int no,const uint32_t*const*lv,int n,int w,int h){ int m=1; for(int k=w>h?w:h;k>1;k>>=1)m++; if(n>m)n=m; return entry(no,texture(w,h,GL_RGBA8,GL_RGBA,n,lv)); }
+// smoke, dust and shadows: one colour that fades out (see gpu.m)
+static int soft(const uint32_t*p,int n){ uint32_t c=0; int any=0; for(int i=0;i<n;i++)if(p[i]>>24){ if(!any){any=1;c=p[i]&0xffffff;} else if((p[i]&0xffffff)!=c)return 0; } return 1; }
+int gpu_tex(int no,const uint32_t*const*lv,int n,int w,int h){ int m=1; for(int k=w>h?w:h;k>1;k>>=1)m++; if(n>m)n=m;
+    if(can_twice(w,h)&&!soft(lv[0],w*h)){ const uint32_t*l[17]={0}; memcpy(l+1,lv,(size_t)n*sizeof*l); static GLuint f; GLuint a=texture(w,h,GL_RGBA8,GL_RGBA,1,lv),t=texture(2*w,2*h,GL_RGBA8,GL_RGBA,n+1,l);     // (the original stays below the larger one, for the distance)
+        if(!f)f=target(t); else { gBindFramebuffer(GL_FRAMEBUFFER,f); gFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,t,0); } twice(a,f,w,h,gpu_edge); gDeleteTextures(1,&a); return entry(no,t); }
+    return entry(no,texture(w,h,GL_RGBA8,GL_RGBA,n,lv)); }
 void gpu_tex_free(int no){ if(no>0&&nfree<65536){ drop(texs[no]); texs[no]=0; freeids[nfree++]=(uint32_t)no; } }
 void gpu_draw(const struct gstate*s,int no,int filter,int cl,uint32_t blend,const int clip[4],const gvert*v,int n){
     need(); if(n<=0)return; float kx=(float)pw/(gw+2*gext),ky=(float)ph/gh; int full=clip[0]<=0&&clip[2]>=gw,x0=full?0:(int)lrintf((clip[0]+gext)*kx),y0=(int)lrintf(clip[1]*ky),x1=full?pw:(int)lrintf((clip[2]+gext)*kx),y1=(int)lrintf(clip[3]*ky);

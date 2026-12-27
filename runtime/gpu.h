@@ -13,7 +13,7 @@ struct gstate { uint32_t cc[4], ac[4], tc[4], flags[4]; float con[4], fog[4], ch
 void gpu_scene(int w,int h,float ext,int lines);                    // (re)size
 int gpu_tex(int id,const uint32_t*const*levels,int n,int w,int h);  // id 0: new; levels in RGBA8
 void gpu_tex_free(int id);
-extern int opt_upscale,gpu_edge;                                     // textures at twice their size (gpu.m only); how the next one is used: 1 held across, 2 down
+extern int opt_upscale,gpu_edge;                                     // textures at twice their size (--upscale); how the next one is used: 1 held across, 2 down
 void gpu_draw(const struct gstate*s,int tex,int filter,int clampst,uint32_t blend,const int clip[4],const gvert*v,int n);
 int gpu_picture(int w,int h,const uint32_t*bgra_premul);             // pixels written straight to the frame buffer: a texture (gpu_tex_free),
 void gpu_quad(int tex,int x,int y,int w,int h,float shift);         // and drawing it

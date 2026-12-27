@@ -2,7 +2,14 @@ import SwiftUI
 
 #if !LAUNCHER_TEST
 @main
+enum Main {
+    @MainActor static func main() {
+        Direct.playIfAsked()
+        LauncherApp.main()
+    }
+}
 #endif
+
 struct LauncherApp: App {
     @NSApplicationDelegateAdaptor(Delegate.self) private var delegate
     @StateObject private var game = Launcher()
@@ -37,15 +44,23 @@ struct LauncherApp: App {
 struct LauncherView: View {
     @EnvironmentObject private var game: Launcher
     @State private var dropTargeted = false
+    @State private var controller: Bool
+    /// `controller`: starts on the controller's page (tests).
+    init(controller: Bool = false) { _controller = State(initialValue: controller) }
 
     var body: some View {
         VStack(spacing: 0) {
             header
             VStack(spacing: 18) {
                 titles
-                HStack(alignment: .top, spacing: 36) {
-                    display
-                    graphics
+                // Both pages keep their place, so the window keeps its size.
+                ZStack(alignment: .top) {
+                    HStack(alignment: .top, spacing: 36) {
+                        display
+                        graphics
+                    }
+                    .opacity(controller ? 0 : 1).disabled(controller).accessibilityHidden(controller)
+                    if controller { buttons }
                 }
                 footer
             }
@@ -58,6 +73,7 @@ struct LauncherView: View {
         .preferredColorScheme(.dark)
         .tint(AppInfo.accent)
         .ignoresSafeArea()
+        .onChange(of: controller, initial: true) { game.watchPads(controller) }
         .onChange(of: game.settings) { game.saveSettings() }
         .onChange(of: game.settings.title) { game.error = nil; game.checkFolder() }
         .dropDestination(for: URL.self) { urls, _ in
@@ -100,6 +116,9 @@ struct LauncherView: View {
         }
         .pickerStyle(.segmented).controlSize(.large).labelsHidden().fixedSize()
         .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .trailing) {
+            Button(controller ? "Display and Graphics" : "Controller…") { controller.toggle() }.controlSize(.large)
+        }
     }
 
     private var display: some View {
@@ -113,16 +132,55 @@ struct LauncherView: View {
             Row("Window shape") {
                 Picker("Window shape", selection: Binding(
                     get: { game.settings.shape },
-                    set: { game.settings.reshape(widescreen: true, shape: $0) })) {
-                    ForEach(Shape.allCases) { Text($0.rawValue).tag($0) }
-                }.pickerStyle(.segmented).disabled(game.settings.fullscreen || !game.settings.widescreen)
+                    set: { game.settings.reshape($0) })) {
+                    ForEach(Shape.allCases) { Text($0.label).tag($0) }
+                }.pickerStyle(.segmented).disabled(game.settings.fullscreen)
             }
             Row("Window size") {
                 Picker("Window size", selection: $game.settings.windowSize) {
-                    ForEach(game.settings.windowSizes) { Text($0.label).tag($0) }
+                    ForEach(game.settings.shape.windowSizes) { Text($0.label).tag($0) }
                 }.disabled(game.settings.fullscreen)
             }
         }
+    }
+
+    private var buttons: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Controller").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Picker("Controller to use", selection: Binding(
+                    get: { game.settings.pad?.id ?? "" },
+                    set: { game.choosePad($0) })) {
+                    Text("Any controller").tag("")
+                    ForEach(game.padChoices) { Text($0.name).tag($0.id) }
+                }.labelsHidden().frame(width: 280, alignment: .leading).padding(.leading, 12)
+                Spacer()
+                Button("Original Buttons") { game.settings.resetButtons() }
+                    .disabled(game.settings.buttons == Settings.originalButtons)
+            }.frame(height: 20)
+            HStack(alignment: .top, spacing: 36) {
+                buttonRows([.accelerate, .brake, .view])
+                buttonRows([.gearup, .geardown, .extra])
+            }
+            Text("The left stick steers, and Start opens the game’s menu. In menus, A chooses and B goes back. A button that is taken already changes places."
+                + (game.settings.pad == nil ? "" : " The game uses only the chosen controller."))
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func buttonRows(_ actions: [PadAction]) -> some View {
+        VStack(spacing: 10) {
+            ForEach(actions) { action in
+                Row(action.label(game.settings.title)) {
+                    Picker(action.label(game.settings.title), selection: Binding(
+                        get: { game.settings.button(action) },
+                        set: { game.settings.assign($0, to: action) })) {
+                        ForEach(PadButton.allCases) { Text($0.label).tag($0) }
+                    }
+                }
+            }
+        }.frame(maxWidth: .infinity)
     }
 
     private var graphics: some View {
@@ -130,7 +188,7 @@ struct LauncherView: View {
             Row("Widescreen races") {
                 Toggle("Widescreen races", isOn: Binding(
                     get: { game.settings.widescreen },
-                    set: { game.settings.reshape(widescreen: $0, shape: game.settings.shape) })).toggleStyle(.switch)
+                    set: { game.settings.reshape($0 ? game.settings.wideShape : .classic) })).toggleStyle(.switch)
             }
             Row("60 frames a second") {
                 Toggle("60 frames a second", isOn: $game.settings.smooth).toggleStyle(.switch)

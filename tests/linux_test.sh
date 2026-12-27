@@ -1,5 +1,5 @@
 #!/bin/zsh
-# linux_test.sh NAME: the finished AppImage in Ubuntu 26.04 (see linux.sh) on an X11 desktop nobody sees: started mounted and unpacked, from a folder with spaces and accents, with game folders
+# linux_test.sh NAME: the finished AppImage in Ubuntu (see linux.sh) on an X11 desktop nobody sees: started mounted and unpacked, from a folder with spaces and accents, with game folders
 # with lower-case names beside it (copied to a disk that tells the cases apart); the window, resizing, full screen, coming back. ONLY=rally: that game alone. Pictures and logs go to $LINUX_TEST/NAME/o (a new NAME each time)
 cd "${0:A:h:h}"; . tests/linux.sh; O="$LT/${1:?a new name}/Été à deux"; [[ -e $O ]] && { echo "$O exists already"; exit 1; }; mkdir -p $O/{desk,o}
 cp ${APPIMAGE_FILE:-build/Screamer-x86_64.AppImage} $O/desk/Screamer-x86_64.AppImage || exit 1

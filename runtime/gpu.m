@@ -23,7 +23,7 @@ int gpu_start(void*l){ @autoreleasepool {
     blit=[dev newRenderPipelineStateWithDescriptor:p error:&e]; if(!blit){fprintf(stderr,"metal: %s\n",e.localizedDescription.UTF8String);return 0;}
     return 1; } }
 // ---- twice the size (--upscale): xBR (Hyllian's method), which rounds slanting edges off instead of blurring them. Run once for each
-// texture as it is loaded; Screamer draws its own pictures, so there it is the whole picture. Only here, not in the other two renderers.
+// texture as it is loaded; Screamer draws its own pictures, so there it is the whole picture. The same in gpu_d3d.cpp and gpu_gl.c.
 static NSString*srcx=@"#include <metal_stdlib>\nusing namespace metal; typedef texture2d<float,access::read> R; typedef texture2d<float,access::write> W;\n" R"(
 // a pixel; past the edge as the texture is used: held (bit 0: across, 1: down) or repeated
 static float4 px(R t,int2 p,uint cl){int2 s=int2(t.get_width(),t.get_height());p.x=cl&1?clamp(p.x,0,s.x-1):(p.x%s.x+s.x)%s.x;p.y=cl&2?clamp(p.y,0,s.y-1):(p.y%s.y+s.y)%s.y;return t.read(uint2(p));}

@@ -53,6 +53,22 @@ float4 f3(W i):SV_Target{
  if(fog.a>1.5)o.rgb=lerp(o.rgb,fog.rgb,fogw(1/max(i.w,1e-6)));else if(fog.a>0.5)o.rgb=lerp(o.rgb,fog.rgb,it.a);
  return o;}
 
+// Twice the size (--upscale): xBR, the same as in gpu.m, which explains it; here a rectangle is drawn into the larger texture. smooth_ says how the edges are used.
+float4 px(int2 p){int2 s;x.GetDimensions(s.x,s.y);p.x=smooth_&1?clamp(p.x,0,s.x-1):(p.x%s.x+s.x)%s.x;p.y=smooth_&2?clamp(p.y,0,s.y-1):(p.y%s.y+s.y)%s.y;return x.Load(int3(p,0));}
+float ds(float4 a,float4 b){float4 d=a-b;float y=dot(d.rgb,float3(.299,.587,.114));return abs(y)*48+abs((d.b-y)*.56)*7+abs((d.r-y)*.71)*6+abs(d.a)*48;}
+bool ne(float4 a,float4 b){return ds(a,b)>.6;}
+struct C{float4 c;float own,side1,side2;};
+C corner(int2 p,int2 u,int2 v){
+#define P(i,j) px(p+u*(i)+v*(j))
+ float4 E=P(0,0),F=P(1,0),H=P(0,1),I=P(1,1),B=P(0,-1),D=P(-1,0),Cc=P(1,-1),G=P(-1,1),F4=P(2,0),I4=P(2,1),H5=P(0,2),I5=P(1,2);C r;r.c=E;r.own=r.side1=r.side2=0;
+ float a=ds(E,Cc)+ds(E,G)+ds(I,F4)+ds(I,H5)+4*ds(H,F),b=ds(H,D)+ds(H,I5)+ds(F,I4)+ds(F,B)+4*ds(E,I);
+ if(ne(E,H)&&ne(E,F)&&a<=b){r.c=ds(E,F)<=ds(E,H)?F:H;r.own=.5;
+  if(a<b&&((ne(F,B)&&ne(H,D))||(!ne(E,I)&&ne(F,I4)&&ne(H,I5))||!ne(E,G)||!ne(E,Cc))){
+   float ke=ds(F,G),ki=ds(H,Cc);bool l=2*ke<=ki&&ne(E,G)&&ne(D,G),t=ke>=2*ki&&ne(E,Cc)&&ne(B,Cc);if(l&&t){r.own=.85;r.side1=r.side2=.25;}else if(l){r.own=.75;r.side1=.25;}else if(t){r.own=.75;r.side2=.25;}}}
+ return r;}
+float4 fx(V i):SV_Target{int2 g=int2(i.p.xy),p=g/2,s=(g&1)*2-1,u=int2(s.x,0),v=int2(0,s.y);float4 c=px(p);C a=corner(p,u,v),b=corner(p,-u,v),d=corner(p,u,-v);
+ c=lerp(c,b.c,b.side1);c=lerp(c,d.c,d.side2);return lerp(c,a.c,a.own);}
+
 cbuffer Q:register(b0){float4 qr,quv;};
 V vq(uint i:SV_VertexID){float2 k=float2(i&1,i>>1);V o;o.p=float4(lerp(qr.xy,qr.zw,k),0.5,1);o.t=lerp(quv.xy,quv.zw,k);return o;}
 float4 fq(V i):SV_Target{return x.Sample(s,sharp(i.t));}
@@ -85,8 +101,14 @@ int gpu_start(void*w){ InitializeCriticalSection(&gx); wnd=(HWND)w;
     DXGI_SWAP_CHAIN_DESC1 d={}; d.Width=(UINT)cw; d.Height=(UINT)ch; d.Format=DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count=1; d.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT; d.BufferCount=3; d.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD; d.Scaling=DXGI_SCALING_STRETCH; d.AlphaMode=DXGI_ALPHA_MODE_IGNORE; d.Flags=DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
     if(SUCCEEDED(h)){ h=fa->CreateSwapChainForHwnd(dev,wnd,&d,nullptr,nullptr,&c1); fa->MakeWindowAssociation(wnd,DXGI_MWA_NO_WINDOW_CHANGES|DXGI_MWA_NO_ALT_ENTER); } if(SUCCEEDED(h))h=c1->QueryInterface(IID_PPV_ARGS(&chain)); if(SUCCEEDED(h)){ chain->SetMaximumFrameLatency(1); ready=chain->GetFrameLatencyWaitableObject(); }
     drop(c1); drop(fa); drop(ad); drop(xd); if(FAILED(h)){ bad("swap chain",h); return 0; } return 1; }
+static ID3D11PixelShader*f_x;
+static int can_twice(int w,int h){ if(!opt_upscale||w<8||h<8||w>1024||h>1024)return 0; static int tried; if(!tried){ tried=1; if(!psh("fx",&f_x)){ f_x=nullptr; fprintf(stderr,"d3d: no upscaling\n"); } } return f_x!=nullptr; }
+// Texture a, w x h, into o. Done at once in the immediate context: what is recorded is drawn later. (gx held)
+static void twice(ID3D11ShaderResourceView*a,ID3D11RenderTargetView*o,int w,int h,int edge){ int e[4]={edge,0,0,0}; imm->ClearState(); common(imm); fill(imm,cb_s,e,sizeof e); imm->OMSetRenderTargets(1,&o,nullptr); viewport(imm,0,0,2*w,2*h); imm->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); imm->VSSetShader(v_blit,nullptr,0); imm->PSSetShader(f_x,nullptr,0); imm->PSSetShaderResources(0,1,&a); imm->Draw(3,0); imm->ClearState(); }
 void gpu_image(const uint32_t*px,int w,int h,float aspect,int smooth){
-    cur=(cur+1)%NP; tex&p=pic[cur]; if(p.w!=w||p.h!=h||p.r){ drop(p); p=target(w,h,0,px); } else { EnterCriticalSection(&gx); imm->UpdateSubresource(p.t,0,nullptr,px,(UINT)w*4,0); LeaveCriticalSection(&gx); } picasp[cur]=aspect; picsmooth[cur]=smooth; }
+    cur=(cur+1)%NP; tex&p=pic[cur];
+    if(can_twice(w,h)){ static tex in; if(in.w!=w||in.h!=h){ drop(in); in=target(w,h,0,px); } if(p.w!=2*w||p.h!=2*h||!p.r){ drop(p); p=target(2*w,2*h,1); } EnterCriticalSection(&gx); imm->UpdateSubresource(in.t,0,nullptr,px,(UINT)w*4,0); twice(in.s,p.r,w,h,3); LeaveCriticalSection(&gx); picasp[cur]=aspect; picsmooth[cur]=smooth; return; }
+    if(p.w!=w||p.h!=h||p.r){ drop(p); p=target(w,h,0,px); } else { EnterCriticalSection(&gx); imm->UpdateSubresource(p.t,0,nullptr,px,(UINT)w*4,0); LeaveCriticalSection(&gx); } picasp[cur]=aspect; picsmooth[cur]=smooth; }
 // Waiting for the display must never stall the game (its sound interrupts run on the same thread).
 // Pictures wait in a line for their time; one without a time is shown at once and replaces whatever waits.
 struct due { ID3D11ShaderResourceView*t; float asp; int sm; uint64_t at; };
@@ -126,7 +148,15 @@ static void clear3(uint32_t c){ open3(); const float k[4]={(float)(c>>16&255)/25
 void gpu_scene(int w,int h,float ext,int lines){ if(!vb)vb=dynbuf(VB,D3D11_BIND_VERTEX_BUFFER); int nw=(int)lrint((w+2*ext)*lines/h)&~1; gw=w;gh=h;gext=ext; if(buf[0].t&&nw==pw&&lines==ph)return; close3(); pw=nw;ph=lines; for(int i=0;i<2;i++){ drop(buf[i]); buf[i]=target(pw,ph,1); bb=i; clear3(0); close3(); } }
 static void need(void){ if(!buf[0].t)gpu_scene(gw,gh,gext,960); }
 static int entry(int no,ID3D11ShaderResourceView*t){ if(!no){ if(nfree)no=(int)freeids[--nfree]; else { if(!ntex)ntex=1; if(ntex>=atex){ atex=atex?atex*2:1024; texs=(ID3D11ShaderResourceView**)realloc(texs,(size_t)atex*sizeof*texs); texs[0]=nullptr; } texs[ntex]=t; return ntex++; } } drop(texs[no]); texs[no]=t; return no; }
-int gpu_tex(int no,const uint32_t*const*lv,int n,int w,int h){ int m=1; for(int k=w>h?w:h;k>1;k>>=1)m++; if(n>m)n=m; D3D11_SUBRESOURCE_DATA i[16]={}; for(int k=0;k<n;k++)i[k]={lv[k],(UINT)(w>>k?w>>k:1)*4,0};
+// smoke, dust and shadows: one colour that fades out (see gpu.m)
+static int soft(const uint32_t*p,int n){ uint32_t c=0; int any=0; for(int i=0;i<n;i++)if(p[i]>>24){ if(!any){any=1;c=p[i]&0xffffff;} else if((p[i]&0xffffff)!=c)return 0; } return 1; }
+/// The texture at twice its size, the original below it for the distance; null: it could not be made.
+static ID3D11ShaderResourceView*larger(const uint32_t*const*lv,int n,int w,int h){
+    D3D11_TEXTURE2D_DESC d={(UINT)w,(UINT)h,1,1,DXGI_FORMAT_R8G8B8A8_UNORM,{1,0},D3D11_USAGE_IMMUTABLE,D3D11_BIND_SHADER_RESOURCE,0,0}; D3D11_SUBRESOURCE_DATA i={lv[0],(UINT)w*4,0}; ID3D11Texture2D*a=nullptr,*t=nullptr; ID3D11ShaderResourceView*as=nullptr,*s=nullptr; ID3D11RenderTargetView*o=nullptr;
+    HRESULT r=dev->CreateTexture2D(&d,&i,&a); if(SUCCEEDED(r))r=dev->CreateShaderResourceView(a,nullptr,&as); d.Width*=2; d.Height*=2; d.MipLevels=(UINT)n+1; d.Usage=D3D11_USAGE_DEFAULT; d.BindFlags|=D3D11_BIND_RENDER_TARGET; if(SUCCEEDED(r))r=dev->CreateTexture2D(&d,nullptr,&t);
+    D3D11_RENDER_TARGET_VIEW_DESC v={}; v.Format=d.Format; v.ViewDimension=D3D11_RTV_DIMENSION_TEXTURE2D; if(SUCCEEDED(r))r=dev->CreateRenderTargetView(t,&v,&o); if(SUCCEEDED(r))r=dev->CreateShaderResourceView(t,nullptr,&s);
+    if(SUCCEEDED(r)){ EnterCriticalSection(&gx); for(int k=0;k<n;k++)imm->UpdateSubresource(t,(UINT)k+1,nullptr,lv[k],(UINT)(w>>k?w>>k:1)*4,0); twice(as,o,w,h,gpu_edge); LeaveCriticalSection(&gx); } else { bad("larger texture",r); drop(s); } drop(o); drop(as); drop(t); drop(a); return s; }
+int gpu_tex(int no,const uint32_t*const*lv,int n,int w,int h){ int m=1; for(int k=w>h?w:h;k>1;k>>=1)m++; if(n>m)n=m; if(can_twice(w,h)&&!soft(lv[0],w*h))if(ID3D11ShaderResourceView*s=larger(lv,n,w,h))return entry(no,s); D3D11_SUBRESOURCE_DATA i[16]={}; for(int k=0;k<n;k++)i[k]={lv[k],(UINT)(w>>k?w>>k:1)*4,0};
     D3D11_TEXTURE2D_DESC d={(UINT)w,(UINT)h,(UINT)n,1,DXGI_FORMAT_R8G8B8A8_UNORM,{1,0},D3D11_USAGE_IMMUTABLE,D3D11_BIND_SHADER_RESOURCE,0,0}; ID3D11Texture2D*t=nullptr; ID3D11ShaderResourceView*s=nullptr; HRESULT r=dev->CreateTexture2D(&d,i,&t); if(SUCCEEDED(r))r=dev->CreateShaderResourceView(t,nullptr,&s); if(FAILED(r)){ bad("texture",r); lost(r); } drop(t); return entry(no,s); }
 void gpu_tex_free(int no){ if(no>0&&nfree<65536){ drop(texs[no]); freeids[nfree++]=(uint32_t)no; } }
 static void scissor(int x0,int y0,int x1,int y1){ if(x0<0)x0=0; if(y0<0)y0=0; if(x1>pw)x1=pw; if(y1>ph)y1=ph; if(x1<=x0||y1<=y0){x0=y0=0;x1=y1=1;} D3D11_RECT r={x0,y0,x1,y1}; if(memcmp(&r,&cursc,sizeof r)){ cursc=r; def->RSSetScissorRects(1,&r); } }

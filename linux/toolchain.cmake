@@ -1,4 +1,4 @@
-# The Linux programs made on the Mac: Homebrew's llvm@18 with the headers and start-up files of Ubuntu 26.04 (linux/setup.sh puts them in linux/sysroot)
+# The Linux programs made on the Mac: Homebrew's llvm@18 with the headers and start-up files of Ubuntu 22.04 (linux/setup.sh puts them in linux/sysroot)
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR x86_64)
 set(LL /opt/homebrew/opt/llvm@18/bin)

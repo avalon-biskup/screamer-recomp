@@ -41,13 +41,31 @@ enum LauncherTest {
         precondition(Launcher().files == l.files && Settings(IniFile(url: Launcher.iniURL)) == l.settings, "not remembered")
 
         // settings
-        l.settings.reshape(widescreen: true, shape: .ultra); precondition(l.settings.windowSize.argument == "1680x720")
-        l.settings.reshape(widescreen: false, shape: .ultra); precondition(l.settings.windowSize.argument == "960x720")
+        l.settings.reshape(.tall); precondition(l.settings.windowSize.argument == "1280x800" && l.arguments(for: games).contains("16:10"))
+        l.settings.reshape(.classic); precondition(l.settings.windowSize.argument == "960x720" && l.arguments(for: games).contains("4:3"))
+        l.saveSettings(); let again = Settings(IniFile(url: Launcher.iniURL)); precondition(again == l.settings && again.wideShape == .tall, "shape not remembered")
         l.settings.smooth = false; await snap(host, "3classic")
-        l.settings.reshape(widescreen: true, shape: .wide); l.settings.smooth = true
+        l.settings.reshape(.wide); l.settings.smooth = true
         precondition(AppInfo.credits.attribute(.link, at: 0, effectiveRange: nil) as? URL == AppInfo.github, "no GitHub link in the About window")
         precondition(!l.arguments(for: games).contains("--upscale")); l.settings.upscale = true
         precondition(l.arguments(for: games).contains("--upscale")); l.saveSettings(); precondition(Settings(IniFile(url: Launcher.iniURL)).upscale, "upscale not remembered")
+        precondition(!l.arguments(for: games).contains("--pad"))
+        l.settings.assign(.rb, to: .accelerate); l.settings.assign(.back, to: .view)
+        precondition(l.settings.button(.gearup) == .rt, "the two buttons don't change places")
+        precondition(l.arguments(for: games).contains("accelerate=rb,brake=lt,gearup=rt,geardown=lb,view=back,extra=x"))
+        l.saveSettings(); precondition(Settings(IniFile(url: Launcher.iniURL)).buttons == l.settings.buttons, "buttons not remembered")
+        window.contentView = NSHostingView(rootView: LauncherView(controller: true).environmentObject(l)); window.contentView!.frame = host.frame
+        await snap(window.contentView!, "3buttons"); window.contentView = host
+        // the choice of a controller: two made-up ones (SCR_PADS in app_test.sh), then one that isn't connected
+        l.watchPads(false); l.watchPads(true); for _ in 0..<50 where l.pads.count < 2 { try? await Task.sleep(for: .milliseconds(100)) }
+        precondition(l.pads.map(\.name) == ["Test controller", "Test controller 2"], "\(l.pads)"); precondition(!l.arguments(for: games).contains("--controller"))
+        l.choosePad(l.pads[1].id); precondition(l.arguments(for: games).suffix(from: l.arguments(for: games).firstIndex(of: "--controller")!).dropFirst().first == "f00d:0002")
+        l.saveSettings(); precondition(Settings(IniFile(url: Launcher.iniURL)).pad == l.settings.pad, "controller not remembered")
+        window.contentView = NSHostingView(rootView: LauncherView(controller: true).environmentObject(l)); window.contentView!.frame = host.frame; await snap(window.contentView!, "3chosen")
+        l.settings.pad = Pad(id: "1:2", name: "Gone"); precondition(l.padChoices.count == 3 && l.padChoices[2].name == "Gone (not connected)"); await snap(window.contentView!, "3chosen-gone"); window.contentView = host
+        l.choosePad(""); precondition(l.settings.pad == nil && l.padChoices.count == 2); l.watchPads(false);
+        l.saveSettings(); precondition(Settings(IniFile(url: Launcher.iniURL)).pad == nil)
+        l.settings.resetButtons(); precondition(l.settings.buttons == Settings.originalButtons)
         l.settings.fullscreen = true; print(l.arguments(for: games)); l.settings.fullscreen = false; print(l.arguments(for: games))
 
         l.use(games.appendingPathComponent("Screamer Rally")); precondition(l.canPlay && l.settings.title == .rally && l.error == nil)

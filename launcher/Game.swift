@@ -53,15 +53,21 @@ final class Launcher: ObservableObject {
     @Published private(set) var running = false
     @Published var error: String?
     @Published var settings: Settings
+    /// The connected controllers, while the controller's page is shown.
+    @Published private(set) var pads: [Pad] = []
+    private var padList: Process?, padInput: Pipe?, padsWanted = false
 
+    /// The folder that another launcher wants everything kept in (RecompLauncher sets it).
+    nonisolated static let launcherData = ProcessInfo.processInfo.environment["RECOMPLAUNCHER_DATA"].flatMap { $0.isEmpty ? nil : $0 }
     nonisolated static let support: URL = {
-        let url = ProcessInfo.processInfo.environment["SCREAMER_SUPPORT"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        let env = ProcessInfo.processInfo.environment
+        let url = (env["SCREAMER_SUPPORT"] ?? launcherData).map { URL(fileURLWithPath: $0, isDirectory: true) }
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(AppInfo.name)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }()
     nonisolated static let iniURL = support.appendingPathComponent("Screamer.ini")
-    nonisolated static let log = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+    nonisolated static let log = launcherData != nil || ProcessInfo.processInfo.environment["SCREAMER_SUPPORT"] != nil ? support.appendingPathComponent("game.log") : FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Logs/\(AppInfo.name)/game.log")
     var saves: URL { Self.support.appendingPathComponent(settings.title.name) }
 
@@ -169,14 +175,67 @@ final class Launcher: ObservableObject {
     func arguments(for folder: URL) -> [String] {
         var a = ["--game", folder.path, "--save", saves.path, "--log", Self.log.path, "--fps", settings.smooth ? "60" : "original"]
         if settings.upscale { a.append("--upscale") }
+        if settings.buttons != Settings.originalButtons { a += ["--pad", settings.padArgument] }
+        if let pad = settings.pad { a += ["--controller", pad.id] }
         if settings.fullscreen {
             a += ["--fullscreen", "--aspect", settings.widescreen ? "screen" : "4:3"]
         } else {
-            a += ["--window", settings.windowSize.argument, "--aspect", settings.widescreen ? settings.shape.rawValue : "4:3"]
+            a += ["--window", settings.windowSize.argument, "--aspect", settings.shape.rawValue]
         }
         // a test starts the packaged app unseen (tests/app_test.sh)
         if let extra = ProcessInfo.processInfo.environment["SCREAMER_ARGS"] { a += extra.split(separator: " ").map(String.init) }
         return a
+    }
+
+    // MARK: Controllers
+
+    func watchPads(_ on: Bool) {
+        padsWanted = on
+        if on { startPads() } else { stopPads() }
+    }
+
+    /// A game's program tells which controllers it sees, so that both mean the same ones. It ends when its input is closed.
+    private func startPads() {
+        guard padList == nil, !running, let title = Title.allCases.first(where: \.isBuilt) else { return }
+        let process = Process(), input = Pipe(), output = Pipe()
+        process.executableURL = title.executable
+        process.arguments = ["--pads"]
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return }
+        (padList, padInput) = (process, input)
+        // (the handler's calls come one after the other)
+        final class Text: @unchecked Sendable { var data = Data() }
+        let text = Text()
+        output.fileHandleForReading.readabilityHandler = { [weak self, weak process] handle in
+            let more = handle.availableData
+            if more.isEmpty { handle.readabilityHandler = nil; return }
+            text.data.append(more)
+            while let end = text.data.range(of: Data("\n.\n".utf8)) ?? (text.data.starts(with: Data(".\n".utf8)) ? text.data.startIndex..<text.data.startIndex + 2 : nil) {
+                let list = String(decoding: text.data[..<end.lowerBound], as: UTF8.self).split(separator: "\n").compactMap { line -> Pad? in
+                    let part = line.split(separator: "\t", maxSplits: 1).map(String.init)
+                    return part.count == 2 ? Pad(id: part[0], name: part[1]) : nil
+                }
+                text.data = Data(text.data[end.upperBound...])
+                Task { @MainActor in if let self, let process, self.padList === process { self.pads = list } }
+            }
+        }
+    }
+
+    private func stopPads() {
+        try? padInput?.fileHandleForWriting.close()
+        (padList, padInput) = (nil, nil)
+    }
+
+    /// The connected ones, and the chosen one even when it isn't.
+    var padChoices: [Pad] {
+        guard let chosen = settings.pad, !pads.contains(where: { $0.id == chosen.id }) else { return pads }
+        return pads + [Pad(id: chosen.id, name: chosen.name + (padList == nil ? "" : " (not connected)"))]
+    }
+
+    func choosePad(_ id: String) {
+        if id.isEmpty { settings.pad = nil } else if id != settings.pad?.id { settings.pad = pads.first { $0.id == id } }
     }
 
     func play() {
@@ -196,6 +255,7 @@ final class Launcher: ObservableObject {
         do {
             try process.run()
             running = true
+            stopPads()
             // The game has its own Dock icon while it runs.
             NSApp?.windows.forEach { $0.orderOut(nil) }
             NSApp?.setActivationPolicy(.accessory)
@@ -207,6 +267,7 @@ final class Launcher: ObservableObject {
     /// Back to the launcher after a game, to choose the other one or to quit.
     private func gameEnded(crashed: Bool) {
         running = false
+        if padsWanted { startPads() }
         checkFolder()
         error = crashed ? "The game stopped unexpectedly. Its log is in the Logs folder." : nil
 #if !LAUNCHER_TEST // tests/launcher_test.swift runs unseen
@@ -214,5 +275,48 @@ final class Launcher: ObservableObject {
         NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
 #endif
+    }
+}
+
+/// Started by another launcher (recomplauncher.json): --play=screamer1|screamer2|rally --game=FOLDER starts that game at once, without
+/// the window. The settings are those of Screamer.ini, which is only read.
+@MainActor
+enum Direct {
+    /// This launcher's own exit code for a game that can't be started; recomplauncher.json explains it.
+    static let cannotStart: Int32 = 20
+
+    static func value(_ name: String) -> String? {
+        CommandLine.arguments.dropFirst().first { $0.hasPrefix(name + "=") }.map { String($0.dropFirst(name.count + 1)) }
+    }
+
+    static func fail(_ why: String) -> Never {
+        FileHandle.standardError.write(Data((why + "\n").utf8))
+        // added at the end: the log of the last game stays readable
+        let old = (try? String(contentsOf: Launcher.log, encoding: .utf8)) ?? ""
+        try? (old + why + "\n").write(to: Launcher.log, atomically: true, encoding: .utf8)
+        exit(cannotStart)
+    }
+
+    /// Only returns when no game was asked for.
+    static func playIfAsked() {
+        guard let id = value("--play") else { return }
+        try? FileManager.default.createDirectory(at: Launcher.log.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard let title = Title(rawValue: id) else { fail("There is no game called “\(id)”.") }
+        let l = Launcher()
+        l.settings.title = title
+        if let folder = value("--game") { l.settings.folders[title] = folder }
+        if ProcessInfo.processInfo.environment["RECOMPLAUNCHER_MODE"] == "bigpicture" { l.settings.fullscreen = true }
+        l.checkFolder()
+        switch l.files {
+        case .ready(let folder):
+            // the game takes this program's place, so that its end and its exit code are seen
+            let program = title.executable.path
+            var arguments = ([program] + l.arguments(for: folder)).map { strdup($0) } + [nil]
+            execv(program, &arguments)
+            fail("Couldn’t start the game: \(String(cString: strerror(errno)))")
+        case .unsupported(let why): fail(why)
+        case .notBuilt: fail("\(title.name) isn’t part of this app.")
+        case .none, .gone: fail("The \(title.name) folder isn’t there: it must hold \(title.program).")
+        }
     }
 }

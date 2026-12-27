@@ -29,13 +29,12 @@ static const Title titles[3] = {
     {"screamer1", L"Screamer", L"STARTH.EXE", L"1246afc95463f96598d5fee764fc99c847b6d3e0bf8ca2268bd362c664bb28a3"},
     {"screamer2", L"Screamer 2", L"S2_3DFX.EXE", L"e6c24c84650938f2baee5f4b571baa45bb09a93ba12dd24e3e1d2cefd9b6f3ec"},
     {"rally", L"Screamer Rally", L"STRT3FX.EXE", L"9eac6e12ab309389bdda019cfa695bfbbc791fbda1a4634464a444fce35165d1"}};
-static const wchar_t*shapes[3] = {L"16:10", L"16:9", L"21:9"};
+static const wchar_t*shapes[3] = {L"4:3", L"16:9", L"16:10"};
 struct Size { int w, h; bool operator==(const Size&) const = default; };
-static const vector<Size> sizes[4] = {
-    {{960, 600}, {1280, 800}, {1440, 900}, {1680, 1050}, {1920, 1200}},
+static const vector<Size> sizes[3] = {
+    {{640, 480}, {960, 720}, {1280, 960}, {1600, 1200}},
     {{960, 540}, {1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1440}},
-    {{1260, 540}, {1680, 720}, {2100, 900}, {2520, 1080}},
-    {{640, 480}, {960, 720}, {1280, 960}, {1600, 1200}}};      // 4:3
+    {{960, 600}, {1280, 800}, {1440, 900}, {1680, 1050}, {1920, 1200}}};
 
 static wstring wide(const string&s) { int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0); wstring w((size_t)n, 0); MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), w.data(), n); return w; }
 static string utf8(const wstring&w) { int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr); string s((size_t)n, 0); WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), s.data(), n, nullptr, nullptr); return s; }
@@ -43,7 +42,7 @@ static wstring env(const wchar_t*n) { wchar_t b[2048]; DWORD k = GetEnvironmentV
 static fs::path own_dir() { wchar_t b[2048]; DWORD n = GetModuleFileNameW(nullptr, b, 2048); return fs::path(wstring(b, n)).parent_path(); }
 static fs::path support() {
     static fs::path p = [] {
-        wstring e = env(L"SCREAMER_SUPPORT"); fs::path d = e;
+        wstring e = env(L"SCREAMER_SUPPORT"); if (e.empty()) e = env(L"RECOMPLAUNCHER_DATA"); fs::path d = e;      // (the second: the folder another launcher wants everything kept in)
         if (e.empty()) { PWSTR s = nullptr; if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &s))) d = fs::path(s) / L"Screamer"; CoTaskMemFree(s); }
         std::error_code ec; fs::create_directories(d, ec); return d; }();
     return p;
@@ -73,21 +72,39 @@ struct Ini {
     bool save() const { fs::path t = file; t += L".new"; { std::ofstream o(t, std::ios::trunc); for (auto&l : lines) o << l << "\n"; if (!o.flush()) return false; } return MoveFileExW(t.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING) != 0; }
 };
 
+// What a controller's buttons can do in a race; steering is always the left stick. The games' own third key: Screamer's car has a CD player, the other two a mirror.
+constexpr int NACT = 6, NBTN = 11;
+static const char*act_ids[NACT] = {"accelerate", "brake", "gearup", "geardown", "view", "extra"}, *btn_ids[NBTN] = {"rt", "lt", "rb", "lb", "y", "x", "a", "b", "ls", "rs", "back"};      // the first six are the original ones
+static const wchar_t*btn_names[NBTN] = {L"Right trigger", L"Left trigger", L"Right shoulder", L"Left shoulder", L"Y / Triangle", L"X / Square", L"A / Cross", L"B / Circle", L"Left stick press", L"Right stick press", L"Back / Share"};
+static const wchar_t*act_name(int a, int title) { static const wchar_t*n[NACT] = {L"Accelerate", L"Brake", L"Gear up", L"Gear down", L"Change view", L"Rear-view mirror"}; return a == 5 && title == 0 ? L"CD player" : n[a]; }
+
+/// A connected controller, as the games' --pads tells it.
+struct Pad { string id; wstring name; };
+
 struct Settings {
-    int title = 0, shape = 1; wstring folder[3]; bool fullscreen = false, widescreen = true, smooth = true; Size window = {1280, 720};
-    const vector<Size>&choices() const { return sizes[widescreen ? shape : 3]; }
+    int title = 0, shape = 1; wstring folder[3]; bool fullscreen = false, widescreen = true, smooth = true, upscale = false; Size window = {1280, 720}; int button[NACT] = {0, 1, 2, 3, 4, 5}; Pad pad;      // pad: the only controller the games use (no id: any), with its name for when it isn't connected
+    int shown() const { return widescreen ? shape : 0; }     // shape: the last wide one, which switching widescreen back on returns to
+    const vector<Size>&choices() const { return sizes[shown()]; }
     void load(const Ini&ini) {
-        for (int i = 0; i < 3; i++) { if (ini.get("launcher", "game") == titles[i].id) title = i; folder[i] = wide(ini.get(titles[i].id, "folder")); if (ini.get("video", "shape") == utf8(shapes[i])) shape = i; }
-        fullscreen = ini.flag("video", "fullscreen", fullscreen); widescreen = ini.flag("video", "widescreen", widescreen); smooth = ini.flag("video", "smooth", smooth);
+        for (int i = 0; i < 3; i++) { if (ini.get("launcher", "game") == titles[i].id) title = i; folder[i] = wide(ini.get(titles[i].id, "folder")); if (i && ini.get("video", "shape") == utf8(shapes[i])) shape = i; }
+        fullscreen = ini.flag("video", "fullscreen", fullscreen); widescreen = ini.flag("video", "widescreen", widescreen); smooth = ini.flag("video", "smooth", smooth); upscale = ini.flag("video", "upscale", upscale);
+        for (int a = 0; a < NACT; a++) for (int b = 0; b < NBTN; b++) if (ini.get("controller", act_ids[a]) == btn_ids[b]) button[a] = b;
+        pad = {ini.get("controller", "use"), wide(ini.get("controller", "name"))};
         Size s; if (sscanf(ini.get("video", "window").c_str(), "%dx%d", &s.w, &s.h) == 2) window = s;
         auto&c = choices(); if (std::find(c.begin(), c.end(), window) == c.end()) window = c[1];
     }
     void store(Ini&ini) const {
         ini.set("launcher", "game", titles[title].id); for (int i = 0; i < 3; i++) if (!folder[i].empty()) ini.set(titles[i].id, "folder", utf8(folder[i]));
         ini.set("video", "fullscreen", fullscreen ? "1" : "0"); ini.set("video", "widescreen", widescreen ? "1" : "0"); ini.set("video", "shape", utf8(shapes[shape]));
-        ini.set("video", "window", std::to_string(window.w) + "x" + std::to_string(window.h)); ini.set("video", "smooth", smooth ? "1" : "0");
+        ini.set("video", "window", std::to_string(window.w) + "x" + std::to_string(window.h)); ini.set("video", "smooth", smooth ? "1" : "0"); ini.set("video", "upscale", upscale ? "1" : "0");
+        for (int a = 0; a < NACT; a++) ini.set("controller", act_ids[a], btn_ids[button[a]]);
+        ini.set("controller", "use", pad.id); ini.set("controller", "name", utf8(pad.name));
     }
-    void reshape(bool wide_, int s) { auto&a = choices(); size_t i = (size_t)(std::find(a.begin(), a.end(), window) - a.begin()); if (i >= a.size()) i = 1; widescreen = wide_; shape = s; auto&b = choices(); window = b[min(i, b.size() - 1)]; } // another shape keeps the closest size
+    /// The action that had the button until now gets the other one, so that no button does two things.
+    void assign(int a, int b) { for (int o = 0; o < NACT; o++) if (o != a && button[o] == b) button[o] = button[a]; button[a] = b; }
+    bool original() const { for (int a = 0; a < NACT; a++) if (button[a] != a) return false; return true; }
+    string buttons() const { string o; for (int a = 0; a < NACT; a++) o += string(a ? "," : "") + act_ids[a] + "=" + btn_ids[button[a]]; return o; }
+    void reshape(int s) { auto&a = choices(); size_t i = (size_t)(std::find(a.begin(), a.end(), window) - a.begin()); if (i >= a.size()) i = 1; widescreen = s != 0; if (s) shape = s; auto&b = choices(); window = b[min(i, b.size() - 1)]; } // another shape keeps the closest size
 };
 
 // ---- the game folders
@@ -134,13 +151,13 @@ struct Launcher {
     }
     static wstring quote(const wstring&a) { wstring o = L"\""; size_t b = 0; for (wchar_t c : a) { if (c == L'\\') { b++; continue; } o.append(c == L'"' ? b * 2 + 1 : b, L'\\'); b = 0; o += c; } o.append(b * 2, L'\\'); return o + L"\""; }
     wstring command() const {
-        wstring w = std::to_wstring(s.window.w) + L"x" + std::to_wstring(s.window.h), shape = s.widescreen ? shapes[s.shape] : L"4:3";
-        wstring c = quote(program(s.title).wstring()) + L" --game " + quote(folder.wstring()) + L" --save " + quote(saves().wstring()) + L" --log " + quote(log.wstring()) + L" --fps " + (s.smooth ? L"60" : L"original");
+        wstring w = std::to_wstring(s.window.w) + L"x" + std::to_wstring(s.window.h), shape = shapes[s.shown()];
+        wstring c = quote(program(s.title).wstring()) + L" --game " + quote(folder.wstring()) + L" --save " + quote(saves().wstring()) + L" --log " + quote(log.wstring()) + L" --fps " + (s.smooth ? L"60" : L"original") + (s.upscale ? L" --upscale" : L"") + (s.original() ? L"" : L" --pad " + wide(s.buttons())) + (s.pad.id.empty() ? L"" : L" --controller " + quote(wide(s.pad.id)));
         c += s.fullscreen ? wstring(L" --fullscreen --aspect ") + (s.widescreen ? L"screen" : L"4:3") : L" --window " + w + L" --aspect " + shape;
         wstring x = env(L"SCREAMER_ARGS"); return x.empty() ? c : c + L" " + x;      // (tests)
     }
-    bool play() {
-        if (game) return false; look(); if (state != Ready) return false; save(); error.clear(); std::error_code ec; fs::create_directories(saves(), ec);
+    bool play(bool keep = true) {
+        if (game) return false; look(); if (state != Ready) return false; if (keep) save(); error.clear(); std::error_code ec; fs::create_directories(saves(), ec);
         wstring c = command(); STARTUPINFOW si = {}; si.cb = sizeof si; PROCESS_INFORMATION pi = {};
         if (!CreateProcessW(program(s.title).c_str(), c.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) { error = L"Couldn\u2019t start the game (error " + std::to_wstring(GetLastError()) + L")."; return false; }
         CloseHandle(pi.hThread); game = pi.hProcess; pid = pi.dwProcessId; return true;
@@ -155,12 +172,25 @@ struct Launcher {
         case Gone: return L"The game folder isn\u2019t there any more: " + folder.wstring() + L". Is its drive connected?";
         default: return why; }
     }
-    wstring note() const { return wstring(s.widescreen ? L"Races show more of the track at the sides. Menus stay 4:3. " : L"Everything is shown in 4:3, as on DOS. ") + (s.smooth ? L"Races run at 60 frames a second." : L"Races run at the original rate: 50 steps a second, 33 in Rally."); }
+    wstring note() const { return wstring(s.widescreen ? L"Races show more of the track at the sides. Menus stay 4:3. " : L"Everything is shown in 4:3, as on DOS. ") + (s.smooth ? L"Races run at 60 frames a second." : L"Races run at the original rate: 50 steps a second, 33 in Rally.") + (!s.upscale ? L"" : s.title == 0 ? L" The whole picture is redrawn at twice its size." : L" Textures are redrawn at twice their size."); }
 };
+
+// ---- the connected controllers: a game's program tells which ones it sees, so that both mean the same. It ends when its input is closed
+static vector<Pad> pads; static HANDLE pads_in; static HWND pads_to; constexpr UINT PADS = WM_APP + 1;
+static void stop_pads() { if (pads_in) CloseHandle(pads_in); pads_in = nullptr; }
+static void start_pads(HWND to) {
+    if (pads_in) return; int t = 0; while (t < 3 && !there(program(t))) t++; if (t == 3) return; pads_to = to;
+    SECURITY_ATTRIBUTES sa = {sizeof sa, nullptr, TRUE}; HANDLE ir, iw, or_, ow; if (!CreatePipe(&ir, &iw, &sa, 0)) return; if (!CreatePipe(&or_, &ow, &sa, 0)) { CloseHandle(ir); CloseHandle(iw); return; }
+    SetHandleInformation(iw, HANDLE_FLAG_INHERIT, 0); SetHandleInformation(or_, HANDLE_FLAG_INHERIT, 0); STARTUPINFOW si = {}; si.cb = sizeof si; si.dwFlags = STARTF_USESTDHANDLES | STARTF_FORCEOFFFEEDBACK; si.hStdInput = ir; si.hStdOutput = si.hStdError = ow; PROCESS_INFORMATION pi = {};
+    wstring c = L"\"" + program(t).wstring() + L"\" --pads"; BOOL ok = CreateProcessW(program(t).c_str(), c.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi); CloseHandle(ir); CloseHandle(ow); if (!ok) { CloseHandle(iw); CloseHandle(or_); return; }
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess); pads_in = iw;
+    HANDLE th = CreateThread(nullptr, 0, [](void*from) -> DWORD { string b; auto*v = new vector<Pad>; char x[512]; DWORD n;
+        while (ReadFile(from, x, sizeof x, &n, nullptr) && n) { b.append(x, n); for (size_t e; (e = b.find('\n')) != string::npos; b.erase(0, e + 1)) { string l = Ini::trim(b.substr(0, e)); size_t tab = l.find('\t'); if (l == ".") { if (!PostMessageW(pads_to, PADS, 0, (LPARAM)v)) delete v; v = new vector<Pad>; } else if (tab != string::npos) v->push_back({l.substr(0, tab), wide(l.substr(tab + 1))}); } }
+        delete v; CloseHandle(from); return 0; }, or_, 0, nullptr); if (th) CloseHandle(th); else { CloseHandle(or_); stop_pads(); } }
 
 // ---- the window
 using namespace Gdiplus;
-constexpr int TITLE = 10, MODE = 20, SHAPE = 30, SIZE_ = 40, WIDE = 41, SMOOTH = 42, FOLDER = 50, SAVES = 51, PLAY = 52, W = 740, H = 706, HEAD = 416, ENDED = WM_APP;
+constexpr int TITLE = 10, MODE = 20, SHAPE = 30, SIZE_ = 40, WIDE = 41, SMOOTH = 42, UPSCALE = 43, FOLDER = 50, SAVES = 51, PLAY = 52, ACT = 60, RESET = 66, DEVICE = 67, PAD = 70, W = 740, H = 740, HEAD = 416, ENDED = WM_APP;
 static const Color back(255, 8, 13, 31), accent(255, 219, 51, 23), soft(255, 40, 46, 66), line(255, 74, 82, 106), white(255, 240, 242, 247), grey(255, 164, 171, 190), warm(255, 255, 140, 115);
 static Launcher*L; static HWND win; static double k = 1; static std::map<int, HWND> ctl; static Image*art[3];
 static int px(double v) { return (int)lround(v * k); }
@@ -171,15 +201,25 @@ static void text(Graphics&g, const wstring&s, RectF r, double size, Color c, boo
     Font f(face, (REAL)(size * k), bold ? FontStyleBold : FontStyleRegular, UnitPixel); SolidBrush b(c); StringFormat q(StringFormat::GenericTypographic()); q.SetAlignment(h); q.SetLineAlignment(wrap ? StringAlignmentNear : StringAlignmentCenter); q.SetTrimming(trim); q.SetFormatFlags(wrap ? 0 : StringFormatFlagsNoWrap); g.DrawString(s.c_str(), -1, &f, r, &q, &b); }
 static RectF rf(double x, double y, double w, double h) { return RectF((REAL)(x * k), (REAL)(y * k), (REAL)(w * k), (REAL)(h * k)); }
 static bool ready() { return L->state == Launcher::Ready; }
+static bool controller;      // the controller's page is shown instead of Display and Graphics
+static const int all[] = {TITLE, TITLE + 1, TITLE + 2, PAD, MODE, MODE + 1, SHAPE, SHAPE + 1, SHAPE + 2, SIZE_, WIDE, SMOOTH, UPSCALE, DEVICE, ACT, ACT + 1, ACT + 4, ACT + 2, ACT + 3, ACT + 5, RESET, FOLDER, SAVES, PLAY};      // (in the order of the tab key)
+/// What the list of controllers offers: any, the connected ones, and the chosen one even when it isn't connected.
+static vector<Pad> pad_choices() { vector<Pad> v = {{"", L"Any controller"}}; v.insert(v.end(), pads.begin(), pads.end()); const Pad&c = L->s.pad; for (auto&p : v) if (p.id == c.id) return v; v.push_back({c.id, c.name + (pads_in ? L" (not connected)" : L"")}); return v; }
+static wstring pad_now() { for (auto&p : pad_choices()) if (p.id == L->s.pad.id) return p.name; return L""; }
+static void choose_pad(const vector<Pad>&v, size_t i) { if (i < v.size() && v[i].id != L->s.pad.id) L->s.pad = i ? v[i] : Pad{}; }
+static bool is_act(int id) { return id >= ACT && id < ACT + NACT; }
+static RectF act_place(int a) { static const int col[NACT] = {0, 0, 1, 1, 0, 1}, row[NACT] = {0, 1, 0, 1, 2, 2}; return RectF(col[a] ? 546.f : 182.f, 517.f + (float)row[a] * 34, 170, 27); }
 
 static void paint(Graphics&g) {
     g.SetSmoothingMode(SmoothingModeAntiAlias); g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit); g.SetInterpolationMode(InterpolationModeHighQualityBicubic); g.SetPixelOffsetMode(PixelOffsetModeHighQuality); g.Clear(back);
     if (Image*a = picture(L->s.title)) { double iw = a->GetWidth(), ih = a->GetHeight(), sw = min(iw, ih * W / HEAD), sh = min(ih, iw * HEAD / W); g.DrawImage(a, rf(0, 0, W, HEAD), (REAL)((iw - sw) / 2), (REAL)((ih - sh) / 2), (REAL)sw, (REAL)sh, UnitPixel); }
     { RectF r = rf(0, HEAD - 40, W, 41); LinearGradientBrush b(RectF(r.X, r.Y - 1, r.Width, r.Height + 2), Color(0, back.GetR(), back.GetG(), back.GetB()), back, LinearGradientModeVertical); g.FillRectangle(&b, r); }
-    text(g, L"Display", rf(24, 484, 300, 24), 17, white, true); text(g, L"Graphics", rf(388, 484, 300, 24), 17, white, true);
+    if (controller) { text(g, L"Controller", rf(24, 484, 300, 24), 17, white, true); for (int a = 0; a < NACT; a++) { RectF r = act_place(a); text(g, act_name(a, L->s.title), rf(r.X - 158, r.Y - 1, 150, 28), 13.5, white); }
+        text(g, wstring(L"The left stick steers, and Start opens the game\u2019s menu. In menus, A chooses and B goes back. A button that is taken already changes places.") + (L->s.pad.id.empty() ? L"" : L" The game uses only the chosen controller."), rf(24, 618, W - 48, 40), 12.5, grey, false, StringAlignmentNear, true); }
+    else { text(g, L"Display", rf(24, 484, 300, 24), 17, white, true); text(g, L"Graphics", rf(388, 484, 300, 24), 17, white, true);
     text(g, L"Mode", rf(24, 516, 150, 28), 13.5, white); text(g, L"Window shape", rf(24, 550, 150, 28), 13.5, white); text(g, L"Window size", rf(24, 584, 150, 28), 13.5, white);
-    text(g, L"Widescreen races", rf(388, 516, 240, 28), 13.5, white); text(g, L"60 frames a second", rf(388, 550, 240, 28), 13.5, white); text(g, L->note(), rf(388, 582, 328, 40), 12.5, grey, false, StringAlignmentNear, true);
-    double right = ready() ? 336 : 200, w = W - 48 - right - 12, y = 632; bool two = !L->error.empty() || !ready();
+    text(g, L"Widescreen races", rf(388, 516, 240, 28), 13.5, white); text(g, L"60 frames a second", rf(388, 550, 240, 28), 13.5, white); text(g, L"Upscale 2x", rf(388, 584, 240, 28), 13.5, white); text(g, L->note(), rf(24, 618, W - 48, 40), 12.5, grey, false, StringAlignmentNear, true); }
+    double right = ready() ? 336 : 200, w = W - 48 - right - 12, y = 666; bool two = !L->error.empty() || !ready();
     if (ready()) { if (!two) y += 8; text(g, L->status(), rf(24, y, w, 18), 13.5, white); text(g, L->folder.wstring(), rf(24, y + 19, w, 16), 11.5, grey, false, StringAlignmentNear, false, StringTrimmingEllipsisPath); if (two) text(g, L->error, rf(24, y + 37, w, 34), 11.5, warm, false, StringAlignmentNear, true); }
     else { text(g, L->status(), rf(24, y, w, L->error.empty() ? 68 : 34), 12.5, white, false, StringAlignmentNear, true); if (!L->error.empty()) text(g, L->error, rf(24, y + 36, w, 34), 11.5, warm, false, StringAlignmentNear, true); }
 }
@@ -187,34 +227,38 @@ static void draw_button(const DRAWITEMSTRUCT*d) {
     int id = (int)d->CtlID, w = d->rcItem.right, h = d->rcItem.bottom; Bitmap bm(w, h, PixelFormat32bppRGB); { Graphics g(&bm); g.SetSmoothingMode(SmoothingModeAntiAlias); g.SetPixelOffsetMode(PixelOffsetModeHighQuality); g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit); g.Clear(back);
         const Settings&s = L->s; bool off = d->itemState & ODS_DISABLED, down = d->itemState & ODS_SELECTED, focus = (d->itemState & ODS_FOCUS) && !(d->itemState & ODS_NOFOCUSRECT), on = false; wstring t; int group = id / 10 * 10, n = id - group;
         RectF r(0.5f, 0.5f, (REAL)w - 1, (REAL)h - 1);
-        if (id == WIDE || id == SMOOTH) { // a switch at the right end of its row
-            on = id == WIDE ? s.widescreen : s.smooth; float sw = (float)px(42), sh = (float)px(22); RectF q((REAL)w - sw - (REAL)px(3), ((REAL)h - sh) / 2, sw, sh); GraphicsPath p; round_rect(p, q, sh); SolidBrush b(on ? accent : soft); g.FillPath(&b, &p); if (!on) { Pen e(line); g.DrawPath(&e, &p); }
+        if (id == WIDE || id == SMOOTH || id == UPSCALE) { // a switch at the right end of its row
+            on = id == WIDE ? s.widescreen : id == SMOOTH ? s.smooth : s.upscale; float sw = (float)px(42), sh = (float)px(22); RectF q((REAL)w - sw - (REAL)px(3), ((REAL)h - sh) / 2, sw, sh); GraphicsPath p; round_rect(p, q, sh); SolidBrush b(on ? accent : soft); g.FillPath(&b, &p); if (!on) { Pen e(line); g.DrawPath(&e, &p); }
             float m = (float)px(3), c = sh - 2 * m; SolidBrush kn(white); g.FillEllipse(&kn, on ? q.GetRight() - m - c : q.X + m, q.Y + m, c, c); if (focus) { Pen e(white, (REAL)max(1, px(1.5))); GraphicsPath f; q.Inflate((REAL)px(2), (REAL)px(2)); round_rect(f, q, q.Height); g.DrawPath(&e, &f); } }
-        else { bool seg = group == TITLE || group == MODE || group == SHAPE;
-            if (seg) { on = group == TITLE ? s.title == n : group == MODE ? s.fullscreen == (n == 1) : s.shape == n; t = group == TITLE ? titles[n].name : group == MODE ? (n ? L"Full screen" : L"Window") : shapes[n]; }
+        else { bool seg = group == TITLE || group == MODE || group == SHAPE, list = id == SIZE_ || id == DEVICE || is_act(id);
+            if (seg) { on = group == TITLE ? s.title == n : group == MODE ? s.fullscreen == (n == 1) : s.shown() == n; t = group == TITLE ? titles[n].name : group == MODE ? (n ? L"Full screen" : L"Window") : n ? shapes[n] : L"4:3 (original)"; }
             else if (id == SIZE_) t = std::to_wstring(s.window.w) + L" \u00d7 " + std::to_wstring(s.window.h);
+            else if (is_act(id)) t = btn_names[s.button[n]]; else if (id == DEVICE) t = pad_now(); else if (id == RESET) t = L"Original Buttons"; else if (id == PAD) t = controller ? L"Display and Graphics" : L"Controller\u2026";
             else if (id == PLAY) { t = L"Play"; on = true; } else if (id == SAVES) t = L"Show Saves"; else { t = ready() ? L"Change Folder\u2026" : L"Choose Game Folder\u2026"; on = !ready(); }
             Color f = on ? accent : soft; if (down) f = Color(255, (BYTE)(f.GetR() * 4 / 5), (BYTE)(f.GetG() * 4 / 5), (BYTE)(f.GetB() * 4 / 5)); if (off) f = on ? Color(255, 78, 38, 38) : Color(255, 24, 29, 46);
             GraphicsPath p; round_rect(p, r, (float)px(12)); SolidBrush b(f); g.FillPath(&b, &p); if (!on && !off) { Pen e(line); g.DrawPath(&e, &p); } Color ink = off ? Color(255, 112, 118, 136) : white;
-            text(g, t, RectF((REAL)px(id == SIZE_ ? 12 : 4), 0, (REAL)(w - px(id == SIZE_ ? 30 : 8)), (REAL)h), group == TITLE || group == FOLDER ? 13.5 : 12.5, ink, id == PLAY, id == SIZE_ ? StringAlignmentNear : StringAlignmentCenter);
-            if (id == SIZE_) { Pen e(ink, (REAL)max(1.0, 1.5 * k)); float cx = (float)(w - px(15)), cy = (float)h / 2, a = (float)(4 * k); PointF v[3] = {{cx - a, cy - a / 2}, {cx, cy + a / 2}, {cx + a, cy - a / 2}}; g.DrawLines(&e, v, 3); }
+            text(g, t, RectF((REAL)px(list ? 12 : 4), 0, (REAL)(w - px(list ? 30 : 8)), (REAL)h), group == TITLE || group == FOLDER || id == PAD ? 13.5 : 12.5, ink, id == PLAY, list ? StringAlignmentNear : StringAlignmentCenter);
+            if (list) { Pen e(ink, (REAL)max(1.0, 1.5 * k)); float cx = (float)(w - px(15)), cy = (float)h / 2, a = (float)(4 * k); PointF v[3] = {{cx - a, cy - a / 2}, {cx, cy + a / 2}, {cx + a, cy - a / 2}}; g.DrawLines(&e, v, 3); }
             if (focus) { Pen e(white, (REAL)max(1.0, 1.5 * k)); RectF q = r; q.Inflate(-(REAL)(1.5 * k), -(REAL)(1.5 * k)); GraphicsPath c; round_rect(c, q, (float)px(10)); g.DrawPath(&e, &c); } } }
     Graphics o(d->hDC); o.DrawImage(&bm, 0, 0, w, h);
 }
 /// The texts screen readers get, what can be used, and everything drawn again.
 static void refresh() {
     const Settings&s = L->s; auto name = [](int id, const wstring&t) { SetWindowTextW(ctl[id], t.c_str()); }; auto sel = [](bool b) { return b ? L", selected" : L""; };
-    for (int i = 0; i < 3; i++) { name(TITLE + i, wstring(titles[i].name) + sel(s.title == i)); name(SHAPE + i, wstring(L"Window shape ") + shapes[i] + sel(s.shape == i)); EnableWindow(ctl[SHAPE + i], !s.fullscreen && s.widescreen); }
+    for (int i = 0; i < 3; i++) { name(TITLE + i, wstring(titles[i].name) + sel(s.title == i)); name(SHAPE + i, wstring(L"Window shape ") + shapes[i] + sel(s.shown() == i)); EnableWindow(ctl[SHAPE + i], !s.fullscreen); }
     name(MODE, wstring(L"Window") + sel(!s.fullscreen)); name(MODE + 1, wstring(L"Full screen") + sel(s.fullscreen)); name(SIZE_, L"Window size " + std::to_wstring(s.window.w) + L" by " + std::to_wstring(s.window.h)); EnableWindow(ctl[SIZE_], !s.fullscreen);
     name(WIDE, wstring(L"Widescreen races, ") + (s.widescreen ? L"on" : L"off")); name(SMOOTH, wstring(L"60 frames a second, ") + (s.smooth ? L"on" : L"off")); name(PLAY, L"Play"); name(SAVES, L"Show Saves"); name(FOLDER, ready() ? L"Change Folder\u2026" : L"Choose Game Folder\u2026");
+    name(UPSCALE, wstring(L"Upscale 2x, ") + (s.upscale ? L"on" : L"off")); name(PAD, controller ? L"Display and Graphics" : L"Controller\u2026"); name(RESET, L"Original Buttons"); name(DEVICE, L"Controller to use, " + pad_now()); EnableWindow(ctl[RESET], !s.original()); for (int a = 0; a < NACT; a++) name(ACT + a, wstring(act_name(a, s.title)) + L", " + btn_names[s.button[a]]);
+    for (int id : all) { int g = id / 10 * 10; if (g == MODE || g == SHAPE || g == SIZE_ || g == ACT) ShowWindow(ctl[id], (g == ACT) == controller ? SW_SHOW : SW_HIDE); }
     ShowWindow(ctl[PLAY], ready() ? SW_SHOW : SW_HIDE); ShowWindow(ctl[SAVES], ready() ? SW_SHOW : SW_HIDE); ShowWindow(ctl[FOLDER], L->state == Launcher::NotBuilt ? SW_HIDE : SW_SHOW);
-    if (ready()) MoveWindow(ctl[FOLDER], px(W - 24 - 336), px(644), px(122), px(34), TRUE); else MoveWindow(ctl[FOLDER], px(W - 24 - 190), px(644), px(190), px(34), TRUE);
+    if (ready()) MoveWindow(ctl[FOLDER], px(W - 24 - 336), px(678), px(122), px(34), TRUE); else MoveWindow(ctl[FOLDER], px(W - 24 - 190), px(678), px(190), px(34), TRUE);
     if (!IsWindowVisible(GetFocus()) || !IsWindowEnabled(GetFocus())) if (IsWindowVisible(win)) SetFocus(ctl[ready() ? PLAY : FOLDER]);
     RedrawWindow(win, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN); }
 static void place() {
     auto at = [](int id, double x, double y, double w, double h) { MoveWindow(ctl[id], px(x), px(y), px(w), px(h), FALSE); };
-    at(TITLE, 24, 432, 104, 34); at(TITLE + 1, 132, 432, 104, 34); at(TITLE + 2, 240, 432, 124, 34); for (int i = 0; i < 2; i++) at(MODE + i, 182 + i * 86, 517, 84, 27); for (int i = 0; i < 3; i++) at(SHAPE + i, 182 + i * 57.33, 551, 55.33, 27); at(SIZE_, 182, 585, 170, 27);
-    at(WIDE, 656, 517, 60, 27); at(SMOOTH, 656, 551, 60, 27); at(SAVES, W - 24 - 208, 644, 98, 34); at(PLAY, W - 24 - 104, 644, 104, 34); }
+    at(TITLE, 24, 432, 104, 34); at(TITLE + 1, 132, 432, 104, 34); at(TITLE + 2, 240, 432, 124, 34); for (int i = 0; i < 2; i++) at(MODE + i, 182 + i * 86, 517, 84, 27); at(SHAPE, 142, 551, 100, 27); at(SHAPE + 1, 244, 551, 52, 27); at(SHAPE + 2, 298, 551, 54, 27); at(SIZE_, 182, 585, 170, 27);
+    at(WIDE, 656, 517, 60, 27); at(SMOOTH, 656, 551, 60, 27); at(UPSCALE, 656, 585, 60, 27); at(SAVES, W - 24 - 208, 678, 98, 34); at(PLAY, W - 24 - 104, 678, 104, 34);
+    at(PAD, W - 24 - 170, 432, 170, 34); at(RESET, W - 24 - 130, 482, 130, 27); at(DEVICE, 182, 482, 280, 27); for (int a = 0; a < NACT; a++) { RectF r = act_place(a); at(ACT + a, r.X, r.Y, r.Width, r.Height); } }
 /// The scale of the display, less on one that is too low for the whole window.
 static void resize(UINT dpi, const POINT*where) {
     MONITORINFO m = {}; m.cbSize = sizeof m; GetMonitorInfoW(MonitorFromWindow(win, MONITOR_DEFAULTTOPRIMARY), &m); RECT r = {0, 0, 0, 0}; DWORD st = (DWORD)GetWindowLongPtrW(win, GWL_STYLE); AdjustWindowRectExForDpi(&r, st, FALSE, 0, dpi); int bw = r.right - r.left, bh = r.bottom - r.top, sw = m.rcWork.right - m.rcWork.left, sh = m.rcWork.bottom - m.rcWork.top;
@@ -225,14 +269,17 @@ static void choose() {
     if (SUCCEEDED(d->Show(win))) { IShellItem*i = nullptr; if (SUCCEEDED(d->GetResult(&i))) { PWSTR p = nullptr; if (SUCCEEDED(i->GetDisplayName(SIGDN_FILESYSPATH, &p))) L->use(p); CoTaskMemFree(p); i->Release(); } } d->Release(); refresh(); }
 static void command(int id) {
     Settings&s = L->s; if (L->game) return; int n = id % 10;
-    if (id >= TITLE && id < TITLE + 3) { s.title = n; L->error.clear(); L->look(); } else if (id == MODE || id == MODE + 1) s.fullscreen = n == 1; else if (id >= SHAPE && id < SHAPE + 3) s.reshape(true, n); else if (id == WIDE) s.reshape(!s.widescreen, s.shape); else if (id == SMOOTH) s.smooth = !s.smooth;
+    if (id >= TITLE && id < TITLE + 3) { s.title = n; L->error.clear(); L->look(); } else if (id == MODE || id == MODE + 1) s.fullscreen = n == 1; else if (id >= SHAPE && id < SHAPE + 3) s.reshape(n); else if (id == WIDE) s.reshape(s.widescreen ? 0 : s.shape); else if (id == SMOOTH) s.smooth = !s.smooth; else if (id == UPSCALE) s.upscale = !s.upscale; else if (id == PAD) { controller = !controller; if (controller) start_pads(win); else stop_pads(); refresh(); return; }
+    else if (id == RESET) { for (int a = 0; a < NACT; a++) s.button[a] = a; SetFocus(ctl[PAD]); }
+    else if (is_act(id)) { HMENU m = CreatePopupMenu(); for (int b = 0; b < NBTN; b++) AppendMenuW(m, MF_STRING | (b == s.button[n] ? MF_CHECKED : 0), (UINT_PTR)b + 1, btn_names[b]); RECT r; GetWindowRect(ctl[id], &r); int b = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY, r.left, r.bottom, 0, win, nullptr); DestroyMenu(m); if (b > 0) s.assign(n, b - 1); }
+    else if (id == DEVICE) { HMENU m = CreatePopupMenu(); auto v = pad_choices(); for (size_t i = 0; i < v.size(); i++) { wstring t; for (wchar_t c : v[i].name) t += c == L'&' ? L"&&" : wstring(1, c); AppendMenuW(m, MF_STRING | (v[i].id == s.pad.id ? MF_CHECKED : 0), i + 1, t.c_str()); } RECT r; GetWindowRect(ctl[id], &r); int i = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY, r.left, r.bottom, 0, win, nullptr); DestroyMenu(m); if (i > 0) choose_pad(v, (size_t)i - 1); }
     else if (id == SIZE_) { HMENU m = CreatePopupMenu(); auto&c = s.choices(); for (size_t i = 0; i < c.size(); i++) AppendMenuW(m, MF_STRING | (c[i] == s.window ? MF_CHECKED : 0), i + 1, (std::to_wstring(c[i].w) + L" \u00d7 " + std::to_wstring(c[i].h)).c_str()); RECT r; GetWindowRect(ctl[SIZE_], &r); int i = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY, r.left, r.bottom, 0, win, nullptr); DestroyMenu(m); if (i > 0) s.window = c[(size_t)i - 1]; }
     else if (id == FOLDER) { choose(); return; } else if (id == SAVES) { std::error_code e; fs::create_directories(L->saves(), e); ShellExecuteW(win, L"open", L->saves().c_str(), nullptr, nullptr, SW_SHOWNORMAL); return; }
-    else if (id == PLAY) { if (L->play()) { AllowSetForegroundWindow(L->pid); ShowWindow(win, SW_HIDE); HANDLE w; RegisterWaitForSingleObject(&w, L->game, [](void*, BOOLEAN) { PostMessageW(win, ENDED, 0, 0); }, nullptr, INFINITE, WT_EXECUTEONLYONCE); return; } refresh(); return; }
+    else if (id == PLAY) { if (L->play()) { stop_pads(); AllowSetForegroundWindow(L->pid); ShowWindow(win, SW_HIDE); HANDLE w; RegisterWaitForSingleObject(&w, L->game, [](void*, BOOLEAN) { PostMessageW(win, ENDED, 0, 0); }, nullptr, INFINITE, WT_EXECUTEONLYONCE); return; } refresh(); return; }
     L->save(); refresh(); }
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
-    case WM_CREATE: win = h; for (int id : {TITLE, TITLE + 1, TITLE + 2, MODE, MODE + 1, SHAPE, SHAPE + 1, SHAPE + 2, SIZE_, WIDE, SMOOTH, FOLDER, SAVES, PLAY}) ctl[id] = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW | (id == TITLE || id == MODE || id == SHAPE || id >= SIZE_ ? WS_GROUP : 0), 0, 0, 10, 10, h, (HMENU)(INT_PTR)id, nullptr, nullptr); DragAcceptFiles(h, TRUE); return 0;
+    case WM_CREATE: win = h; for (int id : all) ctl[id] = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW | (id == TITLE || id == MODE || id == SHAPE || id >= SIZE_ ? WS_GROUP : 0), 0, 0, 10, 10, h, (HMENU)(INT_PTR)id, nullptr, nullptr); DragAcceptFiles(h, TRUE); return 0;
     case WM_ERASEBKGND: return 1;
     case WM_PRINTCLIENT: case WM_PAINT: { PAINTSTRUCT p; HDC d = m == WM_PAINT ? BeginPaint(h, &p) : (HDC)w; RECT r; GetClientRect(h, &r); if (r.right > 0 && r.bottom > 0) { Bitmap b(r.right, r.bottom, PixelFormat32bppRGB); { Graphics g(&b); paint(g); } Graphics g(d); g.DrawImage(&b, 0, 0, r.right, r.bottom); } if (m == WM_PAINT) EndPaint(h, &p); return 0; }
     case WM_DRAWITEM: draw_button((DRAWITEMSTRUCT*)l); return TRUE;
@@ -241,7 +288,8 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_DROPFILES: { wchar_t b[2048]; if (DragQueryFileW((HDROP)w, 0, b, 2048)) L->use(b); DragFinish((HDROP)w); refresh(); return 0; }
     case WM_ACTIVATEAPP: if (w && L && !L->game && IsWindowVisible(h)) { L->look(); refresh(); } return 0;      // a drive connected or removed meanwhile
     case WM_DPICHANGED: { const RECT*r = (RECT*)l; POINT p = {r->left, r->top}; resize(HIWORD(w), &p); refresh(); return 0; }
-    case ENDED: L->ended(); ShowWindow(h, SW_SHOW); SetForegroundWindow(h); refresh(); return 0;      // back to choose another game or to quit
+    case PADS: { auto*v = (vector<Pad>*)l; if (controller && pads_in) { pads = *v; refresh(); } delete v; return 0; }
+    case ENDED: L->ended(); if (controller) start_pads(h); ShowWindow(h, SW_SHOW); SetForegroundWindow(h); refresh(); return 0;      // back to choose another game or to quit
     case WM_DESTROY: PostQuitMessage(0); return 0; }
     return DefWindowProcW(h, m, w, l); }
 static bool open_window(bool show) {
@@ -251,7 +299,15 @@ static bool open_window(bool show) {
 #ifdef LAUNCHER_TEST
 #include "../tests/launcher_test.cpp"
 #else
+/// Started by another launcher (recomplauncher.json): --play=screamer1|screamer2|rally --game=FOLDER starts that game at once, without the window, and
+/// ends with it. The settings are those of Screamer.ini, which is only read. -1: no game was asked for; 20: it can't be started.
+static int direct() {
+    int n = 0; LPWSTR*a = CommandLineToArgvW(GetCommandLineW(), &n); wstring id, dir; for (int i = 1; i < n; i++) { wstring x = a[i]; if (x.starts_with(L"--play=")) id = x.substr(7); else if (x.starts_with(L"--game=")) dir = x.substr(7); } LocalFree(a); if (id.empty()) return -1;
+    Launcher l; int t = 0; while (t < 3 && wide(titles[t].id) != id) t++;
+    if (t < 3) { l.s.title = t; if (!dir.empty()) l.s.folder[t] = fs::path(dir).make_preferred().wstring(); if (env(L"RECOMPLAUNCHER_MODE") == L"bigpicture") l.s.fullscreen = true; if (l.play(false)) { WaitForSingleObject(l.game, INFINITE); DWORD code = 0; GetExitCodeProcess(l.game, &code); return (int)code; } }
+    string why = utf8(t == 3 ? L"There is no game called \u201c" + id + L"\u201d." : l.error.empty() ? l.status() : l.error) + "\r\n"; DWORD w; WriteFile(GetStdHandle(STD_ERROR_HANDLE), why.data(), (DWORD)why.size(), &w, nullptr); std::ofstream(l.log, std::ios::binary | std::ios::app) << why; return 20; }
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
+    if (int r = direct(); r != -1) return r;
     if (HWND o = FindWindowW(L"ScreamerLauncher", nullptr)) { if (IsWindowVisible(o)) { SetForegroundWindow(o); return 0; } }      // open already
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); GdiplusStartupInput gi; ULONG_PTR gt; GdiplusStartup(&gt, &gi, nullptr); Launcher la; L = &la; if (!open_window(true)) return 1;
     MSG m; while (GetMessageW(&m, nullptr, 0, 0) > 0) if (!IsDialogMessageW(win, &m)) { TranslateMessage(&m); DispatchMessageW(&m); } return (int)m.wParam; }
