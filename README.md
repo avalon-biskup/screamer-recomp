@@ -31,7 +31,7 @@ Three DOS racing classics turned into real macOS, Windows and Linux programs. No
 | 🖥️ **True widescreen** | 16:9, 16:10 or your screen's own shape, even 21:9: you see more of the track, and nothing is stretched |
 | 🎞️ **Smooth 60 fps races** | Up from 50 steps a second at most, 33 in Rally, with the original speed, handling and lap times |
 | 🔍 **1440 lines instead of 480** | Screamer 2 and Rally run their 3dfx versions at three times the original resolution, each way |
-| ✨ **Upscale 2x** | An optional filter redraws textures at twice their size, with cleaner letters, stripes and slanting edges |
+| ✨ **Upscale 2x** (experimental) | An optional filter redraws textures at twice their size, with cleaner letters, stripes and slanting edges |
 | 🎮 **Modern controllers** | Analog steering, triggers that accelerate and brake by as much as you press them, and buttons you can change |
 | 🏁 **One launcher, three games** | Choose the game, the window and the options, then play |
 | 🍎🪟🐧 **macOS, Windows and Linux** | Native programs, with nothing else to install |
@@ -98,11 +98,14 @@ The games calculate at most 50 steps a second, and Rally 33. Speeding that up wo
 keep their own pace and extra pictures are drawn in between, with the camera, cars, wheels and objects at the right place for that
 moment. Movement is smoother, while speed, handling and lap times stay the original's.
 
-### Upscale 2x
+### Upscale 2x (experimental)
+
+> **Experimental:** it is off by default, and some textures may not look right. Its speed has not been measured on real Windows and Linux
+> computers. If something looks wrong or runs slowly, switch it off.
 
 Switch it on in the launcher and each texture in Screamer 2 and Rally is redrawn at twice its size as it loads, by an xBR filter running on
 the graphics chip. Jagged letters, car stripes and slanting edges come out clean. Screamer has no separate textures to
-work on, so there the whole picture is redrawn. It is off by default.
+work on, so there the whole picture is redrawn.
 
 ### Modern controllers
 
@@ -127,7 +130,7 @@ each action. Several controllers connected? Pick the one to play with on the sam
 
 **Window or full screen**, in the shape and size you like.
 
-**Widescreen races**, **60 frames a second** and **Upscale 2x** each have their own switch.
+**Widescreen races**, **60 frames a second** and **Upscale 2x** (experimental) each have their own switch.
 
 **Controller…** is where you choose your controller and change its buttons.
 
