@@ -1,0 +1,371 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Screamer Recomp",
+  "repo": "avalon-biskup/screamer-recomp",
+  "inputs": [
+    {
+      "id": "screamer1",
+      "label": "Your installed Screamer folder",
+      "help": "The installed GOG release: the folder that holds STARTH.EXE, GFX and DATA.",
+      "role": "game",
+      "formats": [
+        {
+          "type": "folder"
+        }
+      ],
+      "check": {
+        "file": "SCREAM.DAT"
+      }
+    },
+    {
+      "id": "screamer2",
+      "label": "Your installed Screamer 2 folder",
+      "help": "The installed GOG release: the folder that holds S2_3DFX.EXE, GFX and DATA.",
+      "role": "game",
+      "formats": [
+        {
+          "type": "folder"
+        }
+      ],
+      "check": {
+        "file": "S2_3DFX.EXE"
+      }
+    },
+    {
+      "id": "rally",
+      "label": "Your installed Screamer Rally folder",
+      "help": "Installed from the original CD, in any language: the folder that holds STRT3FX.EXE, GFX and DATA.",
+      "role": "game",
+      "formats": [
+        {
+          "type": "folder"
+        }
+      ],
+      "check": {
+        "file": "STRT3FX.EXE"
+      }
+    }
+  ],
+  "start": {
+    "program": [
+      "Screamer.exe",
+      "Screamer-x86_64.AppImage",
+      "Screamer.app"
+    ]
+  },
+  "games": [
+    {
+      "id": "screamer1",
+      "name": "Screamer",
+      "args": [
+        "--play=screamer1",
+        "--game={input:screamer1}"
+      ],
+      "opens": "game",
+      "inputs": [
+        "screamer1"
+      ],
+      "saves": [
+        "{data}/Screamer"
+      ]
+    },
+    {
+      "id": "screamer2",
+      "name": "Screamer 2",
+      "args": [
+        "--play=screamer2",
+        "--game={input:screamer2}"
+      ],
+      "opens": "game",
+      "inputs": [
+        "screamer2"
+      ],
+      "saves": [
+        "{data}/Screamer 2"
+      ]
+    },
+    {
+      "id": "rally",
+      "name": "Screamer Rally",
+      "args": [
+        "--play=rally",
+        "--game={input:rally}"
+      ],
+      "opens": "game",
+      "inputs": [
+        "rally"
+      ],
+      "saves": [
+        "{data}/Screamer Rally"
+      ]
+    }
+  ],
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{data}/Screamer.ini"
+        }
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "id": "mode",
+      "label": "Mode",
+      "help": "Full screen fills your screen in its own shape, or keeps the original 4:3.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Window",
+          "set": {
+            "video/fullscreen": "0"
+          }
+        },
+        {
+          "label": "Full screen",
+          "set": {
+            "video/fullscreen": "1",
+            "video/widescreen": "1"
+          }
+        },
+        {
+          "label": "Full screen, 4:3",
+          "set": {
+            "video/fullscreen": "1",
+            "video/widescreen": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "video/fullscreen": "0",
+        "video/widescreen": "1"
+      }
+    },
+    {
+      "id": "window",
+      "label": "Window",
+      "help": "4:3 is the original shape. The wide ones show more of the track at the sides.",
+      "group": "Display",
+      "when": {
+        "video/fullscreen": "0"
+      },
+      "choices": [
+        {
+          "label": "960 × 540 (16:9)",
+          "set": {
+            "video/widescreen": "1",
+            "video/shape": "16:9",
+            "video/window": "960x540"
+          }
+        },
+        {
+          "label": "1280 × 720 (16:9)",
+          "set": {
+            "video/widescreen": "1",
+            "video/shape": "16:9",
+            "video/window": "1280x720"
+          }
+        },
+        {
+          "label": "1600 × 900 (16:9)",
+          "set": {
+            "video/widescreen": "1",
+            "video/shape": "16:9",
+            "video/window": "1600x900"
+          }
+        },
+        {
+          "label": "1920 × 1080 (16:9)",
+          "set": {
+            "video/widescreen": "1",
+            "video/shape": "16:9",
+            "video/window": "1920x1080"
+          }
+        },
+        {
+          "label": "2560 × 1440 (16:9)",
+          "set": {
+            "video/widescreen": "1",
+            "video/shape": "16:9",
+            "video/window": "2560x1440"
+          }
+        },
+        {
+          "label": "960 × 600 (16:10)",
+          "set": {
+            "video/widescreen": "1",
+            "video/shape": "16:10",
+            "video/window": "960x600"
+          }
+        },
+        {
+          "label": "1280 × 800 (16:10)",
+          "set": {
+            "video/widescreen": "1",
+            "video/shape": "16:10",
+            "video/window": "1280x800"
+          }
+        },
+        {
+          "label": "1440 × 900 (16:10)",
+          "set": {
+            "video/widescreen": "1",
+            "video/shape": "16:10",
+            "video/window": "1440x900"
+          }
+        },
+        {
+          "label": "1680 × 1050 (16:10)",
+          "set": {
+            "video/widescreen": "1",
+            "video/shape": "16:10",
+            "video/window": "1680x1050"
+          }
+        },
+        {
+          "label": "1920 × 1200 (16:10)",
+          "set": {
+            "video/widescreen": "1",
+            "video/shape": "16:10",
+            "video/window": "1920x1200"
+          }
+        },
+        {
+          "label": "640 × 480 (4:3)",
+          "set": {
+            "video/widescreen": "0",
+            "video/window": "640x480"
+          }
+        },
+        {
+          "label": "960 × 720 (4:3)",
+          "set": {
+            "video/widescreen": "0",
+            "video/window": "960x720"
+          }
+        },
+        {
+          "label": "1280 × 960 (4:3)",
+          "set": {
+            "video/widescreen": "0",
+            "video/window": "1280x960"
+          }
+        },
+        {
+          "label": "1600 × 1200 (4:3)",
+          "set": {
+            "video/widescreen": "0",
+            "video/window": "1600x1200"
+          }
+        }
+      ],
+      "defaults": {
+        "video/fullscreen": "0",
+        "video/widescreen": "1",
+        "video/shape": "16:9",
+        "video/window": "1280x720"
+      }
+    },
+    {
+      "id": "smooth",
+      "label": "60 Frames a Second",
+      "help": "Smoother races at the original speed. Off: 50 steps a second, 33 in Rally.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "video/smooth": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "video/smooth": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "video/smooth": "1"
+      }
+    },
+    {
+      "id": "upscale",
+      "label": "Upscale 2x",
+      "help": "Cleaner letters, stripes and slanting edges.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "video/upscale": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "video/upscale": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "video/upscale": "0"
+      }
+    }
+  ],
+  "folders": {
+    "data": [
+      {
+        "path": "{data}"
+      }
+    ],
+    "logs": [
+      {
+        "path": "{data}"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "id": "data",
+      "label": "Open Saves Folder",
+      "help": "The saves of each game, the settings and the log.",
+      "open": "data"
+    }
+  ],
+  "exit_codes": {
+    "20": "The game folder is missing or holds another version. Choose it again on the game's page: Screamer and Screamer 2 need the GOG release, Rally the original CD's 3dfx version."
+  },
+  "system": {
+    "windows": {
+      "version": "10.0.18362",
+      "graphics": {
+        "d3d11": "10_0"
+      },
+      "minimum": {
+        "os": "64-bit Windows 10 (1903 or later) or 11"
+      }
+    },
+    "linux": {
+      "glibc": "2.35",
+      "graphics": {
+        "opengl": "3.3"
+      },
+      "minimum": {
+        "os": "64-bit PC, Ubuntu 22.04 or later",
+        "gpu": "OpenGL 3.3"
+      }
+    },
+    "macos": {
+      "version": "14",
+      "minimum": {
+        "os": "macOS 14 or later",
+        "cpu": "Apple silicon"
+      }
+    }
+  }
+}

@@ -10,8 +10,8 @@ cp -u win/sdl3/bin/SDL3.dll $b/ 2>/dev/null || cp win/sdl3/bin/SDL3.dll $b/
 dest=${1:-build}; new=$(mktemp -d build/win.XXXXXX); d="$new/Screamer for Windows"; mkdir -p "$d/program"
 cp $b/launcher.exe "$d/Screamer.exe"; cp $b/{screamer1,screamer2,rally}.exe $b/{screamer1,screamer2,rally}.bin win/sdl3/bin/SDL3.dll "$d/program/"; cp win/sdl3/LICENSE.txt "$d/program/SDL3-LICENSE.txt"
 x86_64-w64-mingw32-strip "$d/Screamer.exe" "$d"/program/{screamer1,screamer2,rally}.exe
-sed 's/$/\r/' win/README.txt > "$d/README.txt"; touch "$d/program/.screamer-recomp"; xattr -cr "$d"
+cp recomplauncher.json "$d/"; sed 's/$/\r/' win/README.txt > "$d/README.txt"; touch "$d/program/.screamer-recomp"; xattr -cr "$d"
 if x86_64-w64-mingw32-objdump -p "$d/Screamer.exe" "$d"/program/*.exe | awk '/DLL Name/{print $3}' | sort -u | grep -iE 'libgcc|libstdc|winpthread'; then echo "still needs MinGW's own DLLs"; exit 1; fi
 mkdir -p "$dest"; out="$dest/Screamer for Windows"      # only ever replaces a folder made by this script; anything else in it (game folders) is moved over
-if [[ -e "$out" ]]; then [[ -f "$out/program/.screamer-recomp" ]] || { echo "$out is something else: left alone"; exit 1; }; for f in "$out"/*(DN); do [[ ${f:t} = (Screamer.exe|README.txt|program|.DS_Store) ]] || mv "$f" "$d/"; done; mv "$out" "$new/old"; fi
-(cd "$new"; zip -qrX new.zip "Screamer for Windows/Screamer.exe" "Screamer for Windows/README.txt" "Screamer for Windows/program"); mv "$new/new.zip" "$out.zip"; mv "$d" "$out"; rm -r -- "${new:?}"; echo "$out"
+if [[ -e "$out" ]]; then [[ -f "$out/program/.screamer-recomp" ]] || { echo "$out is something else: left alone"; exit 1; }; for f in "$out"/*(DN); do [[ ${f:t} = (Screamer.exe|README.txt|recomplauncher.json|program|.DS_Store) ]] || mv "$f" "$d/"; done; mv "$out" "$new/old"; fi
+(cd "$new"; zip -qrX new.zip "Screamer for Windows/Screamer.exe" "Screamer for Windows/README.txt" "Screamer for Windows/recomplauncher.json" "Screamer for Windows/program"); mv "$new/new.zip" "$out.zip"; mv "$d" "$out"; rm -r -- "${new:?}"; echo "$out"
