@@ -13,8 +13,6 @@ Three DOS racing classics turned into real macOS, Windows and Linux programs. No
 ![60 fps](https://img.shields.io/badge/races-60%20fps-2ea043?style=flat-square)
 ![Widescreen](https://img.shields.io/badge/widescreen-up%20to%2021%3A9-8957e5?style=flat-square)
 
-<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
-
 [At a glance](#-at-a-glance) · [Before and after](#-before-and-after) · [What's new](#-what-was-added) · [Get started](#-get-started) · [Controls](#-controls) · [Build it](#-build-it-yourself) · [Credits](#-built-on-the-work-of-others)
 
 </div>
