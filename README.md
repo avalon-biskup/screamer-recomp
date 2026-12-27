@@ -270,6 +270,12 @@ calls are to be read. None of its code is included.
 **Made for this project:** Screamer and Screamer 2 support, widescreen, 60 fps, controller support, the three launchers, and the macOS,
 Windows and Linux versions.
 
+## 📄 Licence
+
+The code of this project is under the [GNU General Public License, version 3](LICENSE). The parts made by others (stb, Roboto) keep their own
+licences. The games are not covered: their code, data, names and pictures belong to their owners, and so does what the finished programs
+contain of them.
+
 ---
 
 <div align="center">
