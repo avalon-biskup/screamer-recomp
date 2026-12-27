@@ -68,16 +68,18 @@ puts empty memory there and notes it in the log. Until 2026-12-23 this ended the
 
 ## Linux
 Same generated C, same runtime; what differs is in `runtime/port.h`, `runtime/gpu_gl.c` (OpenGL 3.3, the third twin of `gpu.m`: change all three) and `linux/` (a
-launcher that draws itself with stb_truetype, the twin of `win/`). Compiled on the Mac with clang against Ubuntu 26.04's own headers (`linux/sysroot`), so it wants
-glibc 2.43 or later. SDL3 is inside the programs and opens Wayland, X11, PipeWire... when it runs; `linux.sh` stops if a program needs more than the C library.
+launcher that draws itself with stb_truetype, the twin of `win/`). Compiled on the Mac with clang against Ubuntu 22.04's own headers (`linux/sysroot`), so it wants
+glibc 2.35 or later; `linux.sh` stops if something newer slips in. SDL3 is inside the programs and opens Wayland, X11, PipeWire... when it runs; `linux.sh` stops if a program needs more than the C library.
 * No global name of ours may be one of the C library's: ours would replace it for SDL and Mesa too (`poll` is now `run_irqs`). `linux.sh` checks.
 * Upper and lower case differ on Linux disks and not on the Mac's, nor in the folders Docker shares from it: test names on the container's own disk (`linux_desktop.sh` does).
 * Two GL contexts that share textures: the game's and the display thread's; fences keep the order. SDL takes a context away when it is given no window, without
   an error (all pictures black), so the game's has a hidden window of its own.
 * GNOME draws no title bar for Wayland programs: libdecor does if it is there, else the launcher picks X11 (`title_bars`).
-* Tests: `tests/linux.sh` (Ubuntu 26.04 in Docker without screen or sound), `LINUX_TEST=DIR tests/run.sh ...`, `tests/linux_test.sh NAME` (the AppImage on a hidden X11 desktop),
+* Tests: `tests/linux.sh` (Ubuntu in Docker without screen or sound; `LINUX_IMAGE` says which: 26.04, or 22.04), `LINUX_TEST=DIR tests/run.sh ...`, `tests/linux_test.sh NAME` (the AppImage on a hidden X11 desktop),
   `tests/launcher_test_linux.cpp`. Graphics there are Mesa's software driver under Rosetta: slow (`SCR_LINES=480`), no measure of a PC. Rosetta refuses the
   AppImage mark in the file's header ("Exec format error"); the test clears it in its copy.
+* On 22.04 the tests want `LINUX_OPTS="-e GALLIUM_DRIVER=softpipe"`. Its Mesa 23.2 `llvmpipe` stalls now and then under Rosetta, for seconds or for good, in the first use of
+  some shader, a different one each time; `softpipe`, which generates no code, never did, nor `llvmpipe` in 26.04. NOT checked: whether that happens on a real PC without a graphics driver.
 * Checked 2026-12-23: the 61 recorded pictures against the Mac's: 0.1 % of pixels differ, at the edges of cut-out textures. NOT checked: a real Ubuntu PC and graphics card,
   Wayland, display timing, sound by ear, a real controller.
 
@@ -85,10 +87,20 @@ glibc 2.43 or later. SDL3 is inside the programs and opens Wayland, X11, PipeWir
 Everything is built for macOS 14: `CMakeLists.txt` (games), `app.sh` (launcher), `mac/setup.sh` (SDL3; Homebrew's copy only suits the macOS it was made for).
 Using something newer without a check is a compile error, and `app.sh` stops if a part is not marked 14.0. NOT checked: a Mac with macOS 14.
 
-## Upscale 2x (`--upscale`, gpu.m only)
-xBR level 2 as a compute shader, once per texture when it is loaded (`gpu_tex`); the original is kept as the next smaller level. In Screamer the finished picture goes
+## Upscale 2x (`--upscale`)
+xBR level 2, on the Mac as a compute shader, in the other two renderers drawn into the larger texture (change all three), once per texture when it is loaded (`gpu_tex`); the original is kept as the next smaller level. In Screamer the finished picture goes
 through it instead (`gpu_image`). Left alone: textures of one colour that fades (`soft`: smoke, dust, shadows; they got rings), smaller than 8 or larger than 1024.
-Measured 2026-12-26: 0.1 ms more per frame at most. The other two renderers ignore the switch and their launchers don't show it.
+Measured 2026-12-26: 0.1 ms more per frame at most. Time not measured on Windows and Linux.
+`tests/upscale.sh PICTURE OUT` puts one picture and one texture through all three and compares: 0.3 % of the pixels differ at most, where two ways are as good as each other.
+
+## RecompLauncher (`recomplauncher.json`)
+Follows docs/ADD-SUPPORT.md of github.com/elripalda/RecompLauncher. The file is packed at the top of each version (`win.sh`, `linux.sh`, `release.sh` for the Mac).
+* `--play=ID --game=FOLDER` makes our launcher start that game at once, without its window; it checks the folder as always, takes its options from Screamer.ini
+  (which it only reads then) and ends with the game's exit code. 20: the game can't be started; the reason is in game.log.
+* `RECOMPLAUNCHER_DATA` replaces the folder for saves, settings and log (`SCREAMER_SUPPORT`, for tests, wins). `RECOMPLAUNCHER_MODE=bigpicture`: full screen.
+* The games' ids (screamer1, screamer2, rally) must stay: installs and play time there follow them.
+* The folder check there is one file name: SCREAM.DAT for Screamer (GOG's cue sheet), as the other two games have a STARTH.EXE as well.
+* Settings are the launcher's own keys in Screamer.ini. After changing one, a window size or a game: `tools/recomplauncher_check.py [SCHEMA]`.
 
 ## Speed
 Measured 2026-12-22 on an M4 Pro, races at 16:9 with `tests/perf.sh DIR` (drawing: one frame in between):
@@ -106,7 +118,16 @@ direction, key) into six values behind them (+a8, 0..3ff: accelerate, brake, lef
 race calls it, and marks left/right as an analog stick (kind 0; value > 0 = right, in both) until the next call.
 The view button asks for the view after the present one: Screamer 11d2a8 (F1 to F4 = 0 1 2 6, table 101da4; no change while the camera moves),
 the others camera +ae4 (Screamer 2: 2 6 4 3, Rally: 2 4 6 3).
+`--pad accelerate=rt,brake=lt,gearup=rb,geardown=lb,view=y,extra=x` (these are the original ones; others: a b ls rs back) says which button does what; the launchers keep it
+in `[controller]` and swap two actions rather than give one button both. A, B and the right stick's button help out only while no action has them. Menus are fixed (A enter,
+B escape), so in menus an action on A or B does nothing, and one held when a race ends counts only once it has been let go.
+`--controller ID` uses that one alone (never another, even when it is not connected; a second player is then left with the keyboard). ID: vendor:product, "#2" for the second of a kind in the order
+they were connected (`runtime/pad_id.h`), so the same controller can have another ID by cable than by Bluetooth. The Mac and Windows launchers get their list from `GAME --pads`, which prints it again
+at each change until its input is closed; the Linux one asks SDL itself. `SCR_PADS=2`: `--pads` tells two made-up ones (tests).
 Triggers and buttons count only once they have been seen let go: some controllers report a trigger as pulled for good.
+
+## Logs
+`--log FILE` keeps the logs of the last five runs beside it (game-1.log is the newest); each starts with the game and the time. The launchers add their own reason at the end.
 
 ## Tests (hidden and muted)
 `tests/run.sh GAME SECONDS OUT` (script on stdin; helpers in `tests/nav.sh`), `tests/flicker.py`, `tests/strip.py` (the same part of pictures in a row: look at these), `tests/wiggle.py` (cars as the camera sees them), script command

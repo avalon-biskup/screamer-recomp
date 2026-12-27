@@ -9,9 +9,11 @@ Three DOS racing classics turned into real macOS, Windows and Linux programs. No
 
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B%20·%20Apple%20silicon-1f6feb?style=flat-square&logo=apple)
 ![Windows](https://img.shields.io/badge/Windows-10%20and%2011%20·%2064--bit-0078d4?style=flat-square)
-![Linux](https://img.shields.io/badge/Linux-Ubuntu%2026.04%20·%20x86--64-e95420?style=flat-square&logo=ubuntu&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-Ubuntu%2022.04+%20·%20x86--64-e95420?style=flat-square&logo=ubuntu&logoColor=white)
 ![60 fps](https://img.shields.io/badge/races-60%20fps-2ea043?style=flat-square)
 ![Widescreen](https://img.shields.io/badge/widescreen-up%20to%2021%3A9-8957e5?style=flat-square)
+
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
 [At a glance](#-at-a-glance) · [Before and after](#-before-and-after) · [What's new](#-what-was-added) · [Get started](#-get-started) · [Controls](#-controls) · [Build it](#-build-it-yourself) · [Credits](#-built-on-the-work-of-others)
 
@@ -28,11 +30,11 @@ Three DOS racing classics turned into real macOS, Windows and Linux programs. No
 
 | | |
 |---|---|
-| 🖥️ **True widescreen** | 16:10, 16:9, 21:9 or your screen's own shape: you see more of the track, and nothing is stretched |
+| 🖥️ **True widescreen** | 16:9, 16:10 or your screen's own shape, even 21:9: you see more of the track, and nothing is stretched |
 | 🎞️ **Smooth 60 fps races** | Up from 50 steps a second at most, 33 in Rally, with the original speed, handling and lap times |
 | 🔍 **1440 lines instead of 480** | Screamer 2 and Rally run their 3dfx versions at three times the original resolution, each way |
-| ✨ **Upscale 2x** (macOS) | An optional filter redraws textures at twice their size, with cleaner letters, stripes and slanting edges |
-| 🎮 **Modern controllers** | Analog steering, and triggers that accelerate and brake by as much as you press them |
+| ✨ **Upscale 2x** | An optional filter redraws textures at twice their size, with cleaner letters, stripes and slanting edges |
+| 🎮 **Modern controllers** | Analog steering, triggers that accelerate and brake by as much as you press them, and buttons you can change |
 | 🏁 **One launcher, three games** | Choose the game, the window and the options, then play |
 | 🍎🪟🐧 **macOS, Windows and Linux** | Native programs, with nothing else to install |
 | 🕹️ **Or just like in the nineties** | Switch widescreen and 60 fps off to get the original 4:3 picture and pace |
@@ -98,16 +100,19 @@ The games calculate at most 50 steps a second, and Rally 33. Speeding that up wo
 keep their own pace and extra pictures are drawn in between, with the camera, cars, wheels and objects at the right place for that
 moment. Movement is smoother, while speed, handling and lap times stay the original's.
 
-### Upscale 2x, on the Mac
+### Upscale 2x
 
 Switch it on in the launcher and each texture in Screamer 2 and Rally is redrawn at twice its size as it loads, by an xBR filter running on
-the graphics chip with Metal. Jagged letters, car stripes and slanting edges come out clean. Screamer has no separate textures to
-work on, so there the whole picture is redrawn. It is off by default, and not in the Windows and Linux versions.
+the graphics chip. Jagged letters, car stripes and slanting edges come out clean. Screamer has no separate textures to
+work on, so there the whole picture is redrawn. It is off by default.
 
 ### Modern controllers
 
 Xbox, PlayStation, Switch and other controllers work as soon as you connect them, even in the middle of a race. The left stick steers and
 the triggers accelerate and brake, all gradually. Menus work from the controller too.
+
+Would you rather accelerate with a button, or change gear with the triggers? **Controller…** in the launcher lets you choose the button for
+each action. Several controllers connected? Pick the one to play with on the same page, and the game ignores the others.
 
 ### Faster and more solid
 
@@ -125,6 +130,8 @@ the triggers accelerate and brake, all gradually. Menus work from the controller
 **Window or full screen**, in the shape and size you like.
 
 **Widescreen races**, **60 frames a second** and **Upscale 2x** each have their own switch.
+
+**Controller…** is where you choose your controller and change its buttons.
 
 Your settings are kept for next time, and you come back to the launcher after each game.
 
@@ -161,12 +168,21 @@ folder.
 
 | | 🍎 macOS | 🪟 Windows | 🐧 Linux |
 |---|---|---|---|
-| **Needs** | Apple silicon, macOS 14 or later | 64-bit Windows 10 (1903 or later) or 11 | 64-bit PC, Ubuntu 26.04, OpenGL 3.3 |
+| **Needs** | Apple silicon, macOS 14 or later | 64-bit Windows 10 (1903 or later) or 11 | 64-bit PC, Ubuntu 22.04 or later (or another Linux with glibc 2.35), OpenGL 3.3 |
 | **Open** | `Screamer.app` | `Screamer.exe`, keeping the `program` folder beside it | `Screamer-x86_64.AppImage`, after allowing it to run as a program in its *Properties* |
 | **Settings and saves** | `~/Library/Application Support/Screamer` | `%APPDATA%\Screamer` | `~/.local/share/Screamer` |
-| **Log** | `~/Library/Logs/Screamer` | same folder | same folder |
+| **Logs** (the last six games) | `~/Library/Logs/Screamer` | same folder | same folder |
 
 If the AppImage does not start, try `./Screamer-x86_64.AppImage --appimage-extract-and-run`.
+
+### With RecompLauncher
+
+The versions you build also work in [RecompLauncher](https://recomplauncher.com): each game gets its own page and tile, asks for its folder once, and
+starts without this project's launcher. The options are on the game's page, and saves, settings and the log are kept in the `recompdata`
+folder beside the program.
+
+There is no download there either, so add your own build: unpack a file made by `./release.sh`, switch on *Settings → Developers → Developer
+tools*, and choose the unpacked folder under *Add a build*.
 
 ## 🎮 Controls
 
@@ -177,16 +193,18 @@ If the AppImage does not start, try `./Screamer-x86_64.AppImage --appimage-extra
 | **Gears by hand** | Right Shift up, left Shift down | Right and left shoulder button |
 | **Change view** | F1 to F4 | Y, or click the right stick |
 | **Mirror** (Screamer 2, Rally) | M | X |
-| **CD player** | P in Screamer, Esc menu in the others | |
+| **CD player** | P in Screamer, Esc menu in the others | X in Screamer |
 | **Menu, pause** | Esc | Start |
 | **Full screen** | Cmd+Return on a Mac, Alt+Enter elsewhere | |
+
+These are the original buttons: all but the left stick and Start can be changed in the launcher. In menus, A chooses and B goes back.
 
 Two players can share one screen (in Rally: *Multiplayer* in the main menu). The second drives with W, X, A and D, and changes gear with 1 and 2. With two
 controllers, the one used first is player 1.
 
 ## 📋 Good to know
 
-- **Windows and Linux** have not been tested on a real PC yet, only in CrossOver and in an emulated Ubuntu, where all three games run.
+- **Windows and Linux** have not been tested on a real PC yet, only in CrossOver and in emulated Ubuntu 22.04 and 26.04, where all three games run.
 - **macOS:** every part is built for macOS 14, but it has only been run on macOS 27 so far.
 - **Screamer** does not use a 3dfx version. It gets widescreen and 60 fps, but keeps its own 400-line picture.
 - **60 fps** covers the races. The picture is about 0.02 seconds later than without it.
@@ -207,6 +225,7 @@ export SCREAMER_GAMES="$HOME/Games"
 ./app.sh DEST       # Screamer.app, for macOS
 ./win.sh DEST       # Screamer for Windows, and a zip of it
 ./linux.sh DEST     # Screamer-x86_64.AppImage
+./release.sh 1.0    # all three, each in one file, for RecompLauncher
 ```
 
 The SDL3 source is on [its releases page](https://github.com/libsdl-org/SDL/releases).
