@@ -27,4 +27,8 @@ void win_keys(int game){
     if(game==off)return; if(game){ if(!SystemParametersInfoW(SPI_GETSTICKYKEYS,sizeof s,&s,0)||!SystemParametersInfoW(SPI_GETFILTERKEYS,sizeof f,&f,0))return; }
     STICKYKEYS a=s; FILTERKEYS b=f; if(game){ if(!(a.dwFlags&SKF_STICKYKEYSON))a.dwFlags&=~(DWORD)(SKF_HOTKEYACTIVE|SKF_CONFIRMHOTKEY); if(!(b.dwFlags&FKF_FILTERKEYSON))b.dwFlags&=~(DWORD)(FKF_HOTKEYACTIVE|FKF_CONFIRMHOTKEY); }
     SystemParametersInfoW(SPI_SETSTICKYKEYS,sizeof a,&a,0); SystemParametersInfoW(SPI_SETFILTERKEYS,sizeof b,&b,0); off=game; }
+// the converted game (GAME_LIB); names are UTF-8, as the program's manifest says
+void*win_lib(const char*file){ char p[1200]; snprintf(p,sizeof p,"%s",file); for(char*q=p;*q;q++) if(*q=='/')*q='\\'; return LoadLibraryExA(p,0,LOAD_WITH_ALTERED_SEARCH_PATH); }
+void*win_find(void*lib,const char*name){ return (void*)GetProcAddress((HMODULE)lib,name); }
+const char*win_error(void){ static char t[40]; snprintf(t,sizeof t,"error %lu",GetLastError()); return t; }
 #endif

@@ -1,5 +1,9 @@
+#ifdef SHARED   // share.sh: nothing from the games
+1 ICON "shared.ico"
+#else
 1 ICON "icon.ico"
+#endif
 1 24 "app.manifest"
-101 RCDATA "../art/header-screamer1.jpg"
-102 RCDATA "../art/header-screamer2.jpg"
-103 RCDATA "../art/header-rally.jpg"
+101 RCDATA "header-screamer1.jpg"
+102 RCDATA "header-screamer2.jpg"
+103 RCDATA "header-rally.jpg"

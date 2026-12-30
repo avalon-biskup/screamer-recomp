@@ -134,45 +134,83 @@ static string check(const fs::path&f, int t) {
 }
 static fs::path program(int t) { return own_dir() / titles[t].id; }
 
+// ---- the shared version holds no game code: `convert` (convert/) makes it from the player's copy, once
+static fs::path converter() { return own_dir() / "convert"; }
+static bool shared() { static const bool y = there(converter()); return y; }
+static fs::path converted_dir() { return support() / "Converted"; }
+/// What the converter unpacks: Rally from its CD, or a game from a zip.
+static fs::path unpacked(int t) { return converted_dir() / titles[t].id; }
+static bool is_converted(int t) {      // by this version of the converter
+    auto word = [](const fs::path&p) { std::ifstream f(p); string w; f >> w; return w; }; static const string stamp = word(converter().replace_extension(".stamp")); string id = titles[t].id;
+    return !stamp.empty() && word(converted_dir() / (id + ".made")) == stamp && there(converted_dir() / (id + ".code")) && there(converted_dir() / (id + ".bin")); }
+/// The folder to play from when the player's copy is COPY (a folder, or something that has been unpacked). Empty: none.
+static fs::path play_folder(const fs::path&copy, int t) { for (const fs::path&p : {copy, unpacked(t)}) if (!p.empty() && is_dir(p) && check(p, t).empty()) return p; return {}; }
+
 struct Launcher {
-    enum State { NotBuilt, None, Gone, Unsupported, Ready };
+    enum State { NotBuilt, None, Gone, Unsupported, Found, Ready };      // Found: right, but not converted for this computer yet (the shared version)
     Settings s; State state = None; string why, error; fs::path folder; SDL_Process*game = nullptr;
     fs::path ini = support() / "Screamer.ini", log = support() / "game.log";
     Launcher() { s.load(Ini(ini)); look(); }
     fs::path saves() const { return support() / titles[s.title].name; }
     /// A folder with the game's name beside the launcher or beside another game's folder.
-    string guess(int t) const { vector<fs::path> p = {home_dir(), home_dir().parent_path()}; for (auto&f : s.folder) if (!f.empty()) p.push_back(fs::path(f).parent_path()); for (auto&d : p) { fs::path f = inside(d, titles[t].name); if (!f.empty() && check(f, t).empty()) return f; } return ""; }
+    string guess(int t) const { vector<fs::path> p = {home_dir(), home_dir().parent_path()}; for (auto&f : s.folder) if (!f.empty()) p.push_back(fs::path(f).parent_path()); for (auto&d : p) { fs::path f = inside(d, titles[t].name); if (!f.empty() && check(f, t).empty()) return f; } return shared() ? play_folder({}, t).string() : ""; }
     void look() {
         int t = s.title; why.clear(); if (!there(program(t))) { state = NotBuilt; return; }
         string p = s.folder[t].empty() ? guess(t) : s.folder[t]; if (p.empty()) { state = None; return; }
         folder = p; if (inside(folder, titles[t].program).empty()) { string g = guess(t); if (g.empty()) { state = Gone; return; } folder = p = g; }
-        why = check(folder, t); state = why.empty() ? Ready : Unsupported; if (state == Ready) s.folder[t] = p;
+        why = check(folder, t); state = why.empty() ? Ready : Unsupported; if (state == Ready) s.folder[t] = p; if (state == Ready && shared() && !is_converted(t)) state = Found;
     }
+    // ---- converting: step() is called again and again until busy() is over
+    bool keep = true;      // false: started by another launcher, which owns the settings file
+    double at = 0; string what, heard, came, wrong; int made = 0; bool stopped = false;
+    bool busy() const { return conv != nullptr; }
+    void hear(const char*b, size_t n) {
+        heard.append(b, n); for (size_t e; (e = heard.find('\n')) != string::npos; heard.erase(0, e + 1)) { string l = Ini::trim(heard.substr(0, e)); size_t s = l.find(' ', 9);
+            if (l.starts_with("progress ") && s != string::npos) { at = atof(l.c_str() + 9); what = l.substr(s + 1); } else if (l.starts_with("folder ")) came = l.substr(7); else if (l.starts_with("error: ")) wrong = l.substr(7) + "."; } }
+    void finish(bool ok) {
+        if (ok && !came.empty()) { s.folder[made] = string(came); if (keep) save(); } else if (!stopped) error = string(wrong.empty() ? "The conversion stopped unexpectedly." : wrong); look(); }
+    /// Makes the shown game's program from the player's copy. A copy that doesn't fit never replaces a working one.
+    void convert(const fs::path&copy) {
+        if (busy() || game) return; error.clear(); heard.clear(); came.clear(); wrong.clear(); stopped = false; at = 0; what = "Checking your copy"; made = s.title;
+        if (!start(copy)) error = string("Couldn\u2019t start the conversion."); }
+    SDL_Process*conv = nullptr;
+    bool start(const fs::path&copy) {
+        string a[4] = {converter(), titles[made].id, copy, converted_dir()}; const char*v[5] = {a[0].c_str(), a[1].c_str(), a[2].c_str(), a[3].c_str(), nullptr}; SDL_PropertiesID p = SDL_CreateProperties(); SDL_SetPointerProperty(p, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, v);
+        SDL_SetNumberProperty(p, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP); SDL_SetBooleanProperty(p, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true); conv = SDL_CreateProcessWithProperties(p); SDL_DestroyProperties(p); return conv != nullptr; }
+    /// True when there is something new to show.
+    bool step() {
+        if (!busy()) return false; int code = 1; bool over = SDL_WaitProcess(conv, false, &code); double was = at; string text = what; char b[4096]; SDL_IOStream*o = SDL_GetProcessOutput(conv); while (size_t n = o ? SDL_ReadIO(o, b, sizeof b) : 0) hear(b, n);
+        if (!over) return at != was || what != text; SDL_DestroyProcess(conv); conv = nullptr; finish(!code); return true; }
+    void cancel() { if (busy()) { stopped = true; SDL_KillProcess(conv, false); } }
     void save() { Ini f(ini); s.store(f); if (!f.save()) error = "Couldn\u2019t save the settings in " + ini.string() + "."; }
     /// Takes the folder, or the one inside it that holds a game. A wrong one never replaces a working one.
     void use(fs::path top) {
-        if (game) return; error.clear(); while (top.has_relative_path() && top.filename().empty()) top = top.parent_path(); if (!is_dir(top)) top = top.parent_path(); vector<fs::path> all = {top}; for (auto&p : entries(top)) if (is_dir(p)) all.push_back(p);
+        if (game || busy()) return; error.clear(); while (top.has_relative_path() && top.filename().empty()) top = top.parent_path(); 
+        if (shared()) { for (int t = 0; t < 3; t++) if (check(top, t).empty()) s.title = t; convert(top); return; }      // a game's folder selects its game; anything else is looked through for the game shown
+        if (!is_dir(top)) top = top.parent_path(); vector<fs::path> all = {top}; for (auto&p : entries(top)) if (is_dir(p)) all.push_back(p);
         string no; int order[3] = {s.title, 0, 0}, n = 1; for (int i = 0; i < 3; i++) if (i != s.title) order[n++] = i;      // the game shown first
         for (int t : order) if (there(program(t))) for (auto&f : all) if (!inside(f, titles[t].program).empty()) { string w = check(f, t); if (w.empty()) { s.folder[t] = f; s.title = t; save(); look(); return; } if (no.empty()) no = w; }
         error = no.empty() ? quoted(top) + " is not a " + titles[s.title].name + " folder: it has no " + titles[s.title].program + "." : no;
     }
     vector<string> command() const {
-        vector<string> c = {program(s.title), "--game", folder, "--save", saves(), "--log", log, "--fps", s.smooth ? "60" : "original"}; if (s.upscale) c.push_back("--upscale"); if (!s.original()) c.insert(c.end(), {"--pad", s.buttons()}); if (!s.pad.id.empty()) c.insert(c.end(), {"--controller", s.pad.id});
+        vector<string> c = {program(s.title), "--game", folder, "--save", saves(), "--log", log, "--fps", s.smooth ? "60" : "original"}; if (shared()) c.insert(c.end(), {"--image", converted_dir() / (string(titles[s.title].id) + ".bin")}); if (s.upscale) c.push_back("--upscale"); if (!s.original()) c.insert(c.end(), {"--pad", s.buttons()}); if (!s.pad.id.empty()) c.insert(c.end(), {"--controller", s.pad.id});
         if (s.fullscreen) c.insert(c.end(), {"--fullscreen", "--aspect", s.widescreen ? "screen" : "4:3"}); else c.insert(c.end(), {"--window", std::to_string(s.window.w) + "x" + std::to_string(s.window.h), "--aspect", shapes[s.shown()]});
         string x = env("SCREAMER_ARGS"); for (size_t i = 0; i < x.size();) { size_t e = min(x.find('|', i), x.size()); c.push_back(x.substr(i, e - i)); i = e + 1; } return c;      // (tests)
     }
     bool play(bool keep = true) {
-        if (game) return false; look(); if (state != Ready) return false; if (keep) save(); error.clear(); std::error_code ec; fs::create_directories(saves(), ec);
+        if (game || busy()) return false; look(); if (state != Ready) return false; if (keep) save(); error.clear(); std::error_code ec; fs::create_directories(saves(), ec);
         vector<string> c = command(); vector<const char*> a; for (auto&x : c) a.push_back(x.c_str()); a.push_back(nullptr); game = SDL_CreateProcess(a.data(), false); if (!game) error = string("Couldn\u2019t start the game (") + SDL_GetError() + ")."; return game != nullptr;
     }
     /// True when the game has just ended.
     bool ended() { int code = 0; if (!game || !SDL_WaitProcess(game, false, &code)) return false; SDL_DestroyProcess(game); game = nullptr; look(); if (code) error = "The game stopped unexpectedly. Its log is " + log.string() + "."; return true; }
     string status() const {
-        const Title&g = titles[s.title];
+        const Title&g = titles[s.title]; if (busy()) return what + "\u2026 This is only needed once.";
         switch (state) {
         case Ready: return "Ready to play";
+        case Found: return string("Your copy of ") + g.name + " is here. It has to be set up once for this computer, which takes less than a minute.";
         case NotBuilt: return string(g.name) + " isn\u2019t part of this program.";
-        case None: return string("Choose your own ") + g.name + " folder, the one with " + g.program + ", to play.";
+        case None: if (shared()) return string("Choose your own ") + g.name + (s.title == 2 ? ": its CD image (.cue or .iso), or a zip of it." : ": the installed GOG game, for Windows or Mac, or a zip of it.");
+            return string("Choose your own ") + g.name + " folder, the one with " + g.program + ", to play.";
         case Gone: return "The game folder isn\u2019t there any more: " + folder.string() + ". Is its drive connected?";
         default: return why; }
     }
@@ -228,7 +266,8 @@ constexpr int TITLE = 10, MODE = 20, SHAPE = 30, SIZE_ = 40, WIDE = 41, SMOOTH =
 static const int all[] = {TITLE, TITLE + 1, TITLE + 2, PAD, MODE, MODE + 1, SHAPE, SHAPE + 1, SHAPE + 2, SIZE_, WIDE, SMOOTH, UPSCALE, DEVICE, ACT, ACT + 1, ACT + 4, ACT + 2, ACT + 3, ACT + 5, RESET, FOLDER, SAVES, PLAY};
 static Launcher*L; static SDL_Window*win; static SDL_Renderer*ren; static SDL_Texture*tex; static Canvas can; static int focus = PLAY, pressed, hover, listed = -1; static bool keys, dirty = true; static Uint32 CHOSEN;
 static int menu; static bool browsing, controller; static fs::path here; static vector<fs::path> dirs; static int sel, top; // the control whose list is open; whether the controller's page is shown; a folder list for desktops without a folder dialog
-static bool ready() { return L->state == Launcher::Ready; }
+static bool ready() { return L->state == Launcher::Ready && !L->busy(); }
+static bool playable() { return ready() || (L->state == Launcher::Found && !L->busy()); }      // the button at the right: Play or Set Up
 // The connected controllers, while the controller's page is shown and no game runs. They are only listed, never opened.
 static vector<Pad> pads; static bool watching;
 static void list_pads() {
@@ -240,19 +279,20 @@ static vector<Pad> pad_choices() { vector<Pad> v = {{"", "Any controller"}}; v.i
 static int pad_now() { auto v = pad_choices(); int i = 0; while (v[(size_t)i].id != L->s.pad.id) i++; return i; }
 static void choose_pad(int i) { auto v = pad_choices(); if (v[(size_t)i].id != L->s.pad.id) L->s.pad = i ? v[(size_t)i] : Pad{}; }
 static bool is_act(int id) { return id >= ACT && id < ACT + NACT; }
-static bool visible(int id) { int g = id / 10 * 10; if (g == MODE || g == SHAPE || g == SIZE_) return !controller; if (g == ACT) return controller; return id == PAD || id == TITLE || id == TITLE + 1 || id == TITLE + 2 ? true : id == PLAY || id == SAVES ? ready() : id != FOLDER || L->state != Launcher::NotBuilt; }
+static bool visible(int id) { int g = id / 10 * 10; if (g == MODE || g == SHAPE || g == SIZE_) return !controller; if (g == ACT) return controller; return id == PAD || id == TITLE || id == TITLE + 1 || id == TITLE + 2 ? true : id == PLAY ? playable() : id == SAVES ? ready() : id != FOLDER || L->state != Launcher::NotBuilt; }
 static bool enabled(int id) { int g = id / 10 * 10; return visible(id) && !((g == SHAPE || id == SIZE_) && L->s.fullscreen) && !(id == RESET && L->s.original()); }
 static Rect place(int id) {
     if (is_act(id)) { static const int col[NACT] = {0, 0, 1, 1, 0, 1}, line_[NACT] = {0, 1, 0, 1, 2, 2}; int a = id - ACT; return {col[a] ? 546. : 182., 517. + line_[a] * 34, 170, 27}; }
     if (id == RESET) return {W - 24 - 130, 482, 130, 27}; if (id == DEVICE) return {182, 482, 280, 27}; if (id == PAD) return {W - 24 - 170, 432, 170, 34};
     int n = id % 10; switch (id / 10 * 10) { case TITLE: return n == 2 ? Rect{240, 432, 124, 34} : Rect{24 + n * 108., 432, 104, 34}; case MODE: return {182 + n * 86., 517, 84, 27}; case SHAPE: return n == 0 ? Rect{142, 551, 100, 27} : n == 1 ? Rect{244, 551, 52, 27} : Rect{298, 551, 54, 27}; }
     switch (id) { case SIZE_: return {182, 585, 170, 27}; case WIDE: return {656, 517, 60, 27}; case SMOOTH: return {656, 551, 60, 27}; case UPSCALE: return {656, 585, 60, 27}; case SAVES: return {W - 24 - 208, 678, 98, 34}; case PLAY: return {W - 24 - 104, 678, 104, 34}; }
-    return ready() ? Rect{W - 24 - 336, 678, 122, 34} : Rect{W - 24 - 190, 678, 190, 34}; }
+    return playable() ? Rect{W - 24. - (ready() ? 336 : 234), 678, 122, 34} : Rect{W - 24 - 190, 678, 190, 34}; }
 static string dims(Size s) { return std::to_string(s.w) + " \u00d7 " + std::to_string(s.h); }
-static int menu_size() { return menu == SIZE_ ? (int)L->s.choices().size() : menu == DEVICE ? (int)pad_choices().size() : NBTN; }
-static string menu_text(int i) { return menu == SIZE_ ? dims(L->s.choices()[(size_t)i]) : menu == DEVICE ? pad_choices()[(size_t)i].name : btn_names[i]; }
-static int menu_now() { auto&c = L->s.choices(); return menu == SIZE_ ? (int)(std::find(c.begin(), c.end(), L->s.window) - c.begin()) : menu == DEVICE ? pad_now() : L->s.button[menu - ACT]; }
-static Rect menu_row(int i) { Rect r = place(menu); return {r.x + 4, r.y - 4 - menu_size() * 26 + i * 26, r.w - 8, 26}; }
+static const char*kinds[2] = {"The installed game\u2019s folder\u2026", "A CD image or a zip\u2026"};       // the shared version: what the player has. There is no dialog for both
+static int menu_size() { return menu == FOLDER ? 2 : menu == SIZE_ ? (int)L->s.choices().size() : menu == DEVICE ? (int)pad_choices().size() : NBTN; }
+static string menu_text(int i) { return menu == FOLDER ? (i && L->s.title != 2 ? "A zip of the game\u2026" : kinds[i]) : menu == SIZE_ ? dims(L->s.choices()[(size_t)i]) : menu == DEVICE ? pad_choices()[(size_t)i].name : btn_names[i]; }
+static int menu_now() { auto&c = L->s.choices(); return menu == FOLDER ? -1 : menu == SIZE_ ? (int)(std::find(c.begin(), c.end(), L->s.window) - c.begin()) : menu == DEVICE ? pad_now() : L->s.button[menu - ACT]; }
+static Rect menu_row(int i) { Rect r = place(menu); double w = menu == FOLDER ? 210 : r.w - 8; return {min(r.x + 4, W - 28 - w), r.y - 4 - menu_size() * 26 + i * 26, w, 26}; }
 static Rect browse_row(int i) { return {60, 146. + i * 28, W - 120, 28}; }
 static const Rect b_cancel{W - 60 - 236, 582, 100, 34}, b_choose{W - 60 - 126, 582, 126, 34};
 static Color dim(Color c, float f) { return {c.r * f, c.g * f, c.b * f}; }
@@ -266,18 +306,18 @@ static void paint(Canvas&g) {
     else { text(g, "Display", {24, 484, 300, 24}, 17, white, true); text(g, "Graphics", {388, 484, 300, 24}, 17, white, true);
     text(g, "Mode", {24, 516, 150, 28}, 13.5, white); text(g, "Window shape", {24, 550, 150, 28}, 13.5, white); text(g, "Window size", {24, 584, 150, 28}, 13.5, white);
     text(g, "Widescreen races", {388, 516, 240, 28}, 13.5, white); text(g, "60 frames a second", {388, 550, 240, 28}, 13.5, white); text(g, "Upscale 2x", {388, 584, 240, 28}, 13.5, white); text(g, L->note(), {24, 618, W - 48, 40}, 12.5, grey, false, Left, true); }
-    double right = ready() ? 336 : 200, w = W - 48 - right - 12, y = 666; bool two = !L->error.empty() || !ready();
+    double right = ready() ? 336 : playable() ? 234 : 200, w = W - 48 - right - 12, y = 666; bool two = !L->error.empty() || !ready();
     if (ready()) { if (!two) y += 8; text(g, L->status(), {24, y, w, 18}, 13.5, white); text(g, L->folder, {24, y + 19, w, 16}, 11.5, grey, false, Left, false, Middle); if (two) text(g, L->error, {24, y + 37, w, 34}, 11.5, warm, false, Left, true); }
-    else { text(g, L->status(), {24, y, w, L->error.empty() ? 68. : 34.}, 12.5, white, false, Left, true); if (!L->error.empty()) text(g, L->error, {24, y + 36, w, 34}, 11.5, warm, false, Left, true); }
+    else { text(g, L->status(), {24, y, w, L->error.empty() && !L->busy() ? 68. : 34.}, 12.5, white, false, Left, true); if (L->busy()) { g.box({24, 694, w, 6}, 3, soft); g.box({24, 694, max(6., w * L->at), 6}, 3, accent); } if (!L->error.empty()) text(g, L->error, {24, y + 36, w, 34}, 11.5, warm, false, Left, true); }
     for (int id : all) if (visible(id)) { Rect r = place(id); int group = id / 10 * 10, n = id - group; bool ring = keys && focus == id && !menu && !browsing, off = !enabled(id), over = hover == id && !browsing && !menu, down = pressed == id && over;
         if (id == WIDE || id == SMOOTH || id == UPSCALE) { bool on = id == WIDE ? s.widescreen : id == SMOOTH ? s.smooth : s.upscale; Rect q{r.x + r.w - 45, r.y + 2.5, 42, 22}; g.box(q, 11, over ? dim(on ? accent : soft, 1.15f) : on ? accent : soft); if (!on) g.box(q, 11, line, 1); g.box({on ? q.x + 23 : q.x + 3, q.y + 3, 16, 16}, 8, white); if (ring) g.box(q.in(-3), 14, white, 1.5); continue; }
         if (id == SIZE_ || id == DEVICE || is_act(id)) { button(g, r, "", false, off, down, over || menu == id, ring, 12.5, false); Color ink = off ? Color{112, 118, 136} : white; text(g, id == SIZE_ ? dims(s.window) : id == DEVICE ? pad_choices()[(size_t)pad_now()].name : string(btn_names[s.button[id - ACT]]), {r.x + 12, r.y, r.w - 30, r.h}, 12.5, ink); double cx = r.x + r.w - 15, cy = r.y + r.h / 2; g.stroke(cx - 4, cy - 2, cx, cy + 2, 1.5, ink); g.stroke(cx, cy + 2, cx + 4, cy - 2, 1.5, ink); continue; }
-        bool on = group == TITLE ? s.title == n : group == MODE ? s.fullscreen == (n == 1) : group == SHAPE ? s.shown() == n : id == PLAY || (id == FOLDER && !ready());
-        string t = group == TITLE ? titles[n].name : group == MODE ? (n ? "Full screen" : "Window") : group == SHAPE ? (n ? shapes[n] : "4:3 (original)") : id == PAD ? (controller ? "Display and Graphics" : "Controller\u2026") : id == RESET ? "Original Buttons" : id == PLAY ? "Play" : id == SAVES ? "Show Saves" : ready() ? "Change Folder\u2026" : "Choose Game Folder\u2026";
+        bool on = group == TITLE ? s.title == n : group == MODE ? s.fullscreen == (n == 1) : group == SHAPE ? s.shown() == n : id == PLAY || (id == FOLDER && !playable() && !L->busy());
+        string t = group == TITLE ? titles[n].name : group == MODE ? (n ? "Full screen" : "Window") : group == SHAPE ? (n ? shapes[n] : "4:3 (original)") : id == PAD ? (controller ? "Display and Graphics" : "Controller\u2026") : id == RESET ? "Original Buttons" : id == PLAY ? (L->state == Launcher::Found ? "Set Up" : "Play") : id == SAVES ? "Show Saves" : L->busy() ? "Cancel" : shared() ? (playable() ? "Change\u2026" : "Choose Your Copy\u2026") : ready() ? "Change Folder\u2026" : "Choose Game Folder\u2026";
         button(g, r, t, on, off, down, over, ring, group == TITLE || group == FOLDER || id == PAD ? 13.5 : 12.5, id == PLAY); }
     if (menu) { int c = menu_size(); Rect a = menu_row(0), m{a.x - 4, a.y - 4, a.w + 8, a.h * c + 8}; g.box(m, 7, soft); g.box(m, 7, line, 1); for (int i = 0; i < c; i++) { Rect r = menu_row(i); if (i == listed) g.box(r, 5, accent); text(g, menu_text(i), {r.x + 24, r.y, r.w - 24, r.h}, 12.5, white); if (i == menu_now()) g.box({r.x + 9, r.y + 10, 6, 6}, 3, white); } }
     if (browsing) { g.box({0, 0, W, H}, 0, {0, 0, 0, 150}); g.box({40, 60, W - 80, 576}, 10, back); g.box({40, 60, W - 80, 576}, 10, line, 1);
-        text(g, string("Choose your ") + titles[s.title].name + " folder (the one with " + titles[s.title].program + ")", {60, 74, W - 120, 26}, 15, white, true); text(g, here, {60, 104, W - 120, 22}, 12.5, grey, false, Left, false, Middle);
+        text(g, string("Choose your ") + titles[s.title].name + (shared() ? ": its folder, a CD image or a zip" : string(" folder (the one with ") + titles[s.title].program + ")"), {60, 74, W - 120, 26}, 15, white, true); text(g, here, {60, 104, W - 120, 22}, 12.5, grey, false, Left, false, Middle);
         for (int i = 0; i < ROWS && top + i <= (int)dirs.size(); i++) { int n = top + i; Rect r = browse_row(i); if (n == sel) g.box({r.x - 6, r.y, r.w + 12, r.h}, 5, accent); text(g, n ? dirs[(size_t)n - 1].filename().string() : string("\u2039  Up one folder"), {r.x + 4, r.y, r.w - 8, r.h}, 13.5, white); }
         double all_ = (double)dirs.size() + 1; if (all_ > ROWS) g.box({W - 50, 146 + ROWS * 28. * top / all_, 4, ROWS * 28. * ROWS / all_}, 2, line);
         button(g, b_cancel, "Cancel", false, false, false, false, false, 13.5, false); button(g, b_choose, "Choose", true, false, false, false, false, 13.5, true); } }
@@ -285,25 +325,29 @@ static void show() {
     int w = 0, h = 0; SDL_GetWindowSizeInPixels(win, &w, &h); if (w < 16 || h < 16) return; double k = min(w / (double)W, h / (double)H); can.size(w, h, k, floor((w - W * k) / 2), floor((h - H * k) / 2)); paint(can);
     if (tex && (tex->w != w || tex->h != h)) { SDL_DestroyTexture(tex); tex = nullptr; } if (!tex) tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
     SDL_UpdateTexture(tex, nullptr, can.px.data(), w * 4); SDL_RenderClear(ren); SDL_RenderTexture(ren, tex, nullptr, nullptr); SDL_RenderPresent(ren); dirty = false; }
-static void refresh() { dirty = true; if (!enabled(focus)) focus = ready() ? PLAY : FOLDER; }
-static void enter(const fs::path&p) { here = p; dirs.clear(); sel = top = 0; for (auto&d : entries(p)) if (is_dir(d) && d.filename().string()[0] != '.') dirs.push_back(d); std::sort(dirs.begin(), dirs.end(), [](auto&a, auto&b) { return strcasecmp(a.filename().c_str(), b.filename().c_str()) < 0; }); dirty = true; }
+static void refresh() { dirty = true; if (!enabled(focus)) focus = playable() ? PLAY : FOLDER; }
+static bool is_copy(const fs::path&p) { for (const char*e : {".cue", ".iso", ".bin", ".zip"}) if (!strcasecmp(p.extension().c_str(), e)) return true; return false; }
+static void enter(const fs::path&p) { here = p; dirs.clear(); sel = top = 0; for (auto&d : entries(p)) if (d.filename().string()[0] != '.' && (is_dir(d) || (shared() && is_copy(d)))) dirs.push_back(d); std::sort(dirs.begin(), dirs.end(), [](auto&a, auto&b) { return strcasecmp(a.filename().c_str(), b.filename().c_str()) < 0; }); dirty = true; }
 static void browse() { fs::path p = ready() ? L->folder.parent_path() : home_dir(); if (!is_dir(p)) p = env("HOME"); browsing = true; enter(is_dir(p) ? p : fs::path("/")); }
 static void SDLCALL chosen(void*, const char*const*list, int) { SDL_Event e = {}; e.type = CHOSEN; e.user.code = !list ? 2 : *list ? 1 : 0; if (!list) SDL_Log("folder dialog: %s", SDL_GetError()); if (list && *list) e.user.data1 = SDL_strdup(*list); SDL_PushEvent(&e); }    // (may come on another thread)
-static void choose() {
-    string t = string("Choose your ") + titles[L->s.title].name + " folder (the one with " + titles[L->s.title].program + ")", at = ready() ? L->folder.parent_path() : home_dir(); SDL_PropertiesID p = SDL_CreateProperties();
-    SDL_SetPointerProperty(p, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, win); SDL_SetStringProperty(p, SDL_PROP_FILE_DIALOG_TITLE_STRING, t.c_str()); if (is_dir(at)) SDL_SetStringProperty(p, SDL_PROP_FILE_DIALOG_LOCATION_STRING, at.c_str()); SDL_ShowFileDialogWithProperties(SDL_FILEDIALOG_OPENFOLDER, chosen, nullptr, p); SDL_DestroyProperties(p); }
+static void choose(bool file = false) {
+    static const SDL_DialogFileFilter files[] = {{"CD images and zips", "cue;CUE;iso;ISO;bin;BIN;zip;ZIP"}};
+    string t = string("Choose your ") + titles[L->s.title].name + (file ? "" : string(" folder (the one with ") + titles[L->s.title].program + ")"), at = ready() ? L->folder.parent_path() : home_dir(); SDL_PropertiesID p = SDL_CreateProperties();
+    SDL_SetPointerProperty(p, SDL_PROP_FILE_DIALOG_WINDOW_POINTER, win); SDL_SetStringProperty(p, SDL_PROP_FILE_DIALOG_TITLE_STRING, t.c_str()); if (is_dir(at)) SDL_SetStringProperty(p, SDL_PROP_FILE_DIALOG_LOCATION_STRING, at.c_str()); if (file) { SDL_SetPointerProperty(p, SDL_PROP_FILE_DIALOG_FILTERS_POINTER, (void*)files); SDL_SetNumberProperty(p, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER, 1); }
+    SDL_ShowFileDialogWithProperties(file ? SDL_FILEDIALOG_OPENFILE : SDL_FILEDIALOG_OPENFOLDER, chosen, nullptr, p); SDL_DestroyProperties(p); }
 static string url(const fs::path&p) { string o = "file://"; for (unsigned char c : p.string()) if (isalnum(c) || strchr("/-_.~", c)) o += (char)c; else { char t[4]; snprintf(t, 4, "%%%02X", c); o += t; } return o; }
 static void command(int id) {
     Settings&s = L->s; if (L->game || !enabled(id)) return; int n = id % 10;
     if (id >= TITLE && id < TITLE + 3) { s.title = n; L->error.clear(); L->look(); } else if (id == MODE || id == MODE + 1) s.fullscreen = n == 1; else if (id >= SHAPE && id < SHAPE + 3) s.reshape(n); else if (id == WIDE) s.reshape(s.widescreen ? 0 : s.shape); else if (id == SMOOTH) s.smooth = !s.smooth; else if (id == UPSCALE) s.upscale = !s.upscale; else if (id == PAD) { controller = !controller; watch_pads(controller); refresh(); return; }
     else if (id == RESET) { for (int a = 0; a < NACT; a++) s.button[a] = a; focus = PAD; }
     else if (id == SIZE_ || id == DEVICE || is_act(id)) { menu = id; listed = menu_now(); refresh(); return; }
-    else if (id == FOLDER) { choose(); return; } else if (id == SAVES) { std::error_code e; fs::create_directories(L->saves(), e); if (!SDL_OpenURL(url(L->saves()).c_str())) L->error = "The saves are in " + L->saves().string() + "."; refresh(); return; }
-    else if (id == PLAY) { if (L->play()) { SDL_HideWindow(win); watch_pads(false); } refresh(); return; }
+    else if (id == FOLDER) { if (L->busy()) L->cancel(); else if (shared()) { menu = FOLDER; listed = 0; refresh(); } else choose(); return; } else if (id == SAVES) { std::error_code e; fs::create_directories(L->saves(), e); if (!SDL_OpenURL(url(L->saves()).c_str())) L->error = "The saves are in " + L->saves().string() + "."; refresh(); return; }
+    else if (id == PLAY) { if (L->state == Launcher::Found) { L->convert(L->folder); refresh(); return; } if (L->play()) { SDL_HideWindow(win); watch_pads(false); } refresh(); return; }
     L->save(); refresh(); }
-static void pick(int i) { if (i >= 0 && i < menu_size()) { if (menu == SIZE_) L->s.window = L->s.choices()[(size_t)i]; else if (menu == DEVICE) choose_pad(i); else L->s.assign(menu - ACT, i); L->save(); } menu = 0; refresh(); }
+static void pick(int i) { if (menu == FOLDER) { menu = 0; refresh(); if (i >= 0) choose(i == 1); return; }
+    if (i >= 0 && i < menu_size()) { if (menu == SIZE_) L->s.window = L->s.choices()[(size_t)i]; else if (menu == DEVICE) choose_pad(i); else L->s.assign(menu - ACT, i); L->save(); } menu = 0; refresh(); }
 static void accept_dir() { browsing = false; L->use(sel > 0 ? dirs[(size_t)sel - 1] : here); refresh(); }
-static void open_row() { if (sel > 0) enter(fs::path(dirs[(size_t)sel - 1])); else if (here.has_relative_path()) enter(here.parent_path()); }
+static void open_row() { if (sel > 0 && !is_dir(dirs[(size_t)sel - 1])) accept_dir(); else if (sel > 0) enter(fs::path(dirs[(size_t)sel - 1])); else if (here.has_relative_path()) enter(here.parent_path()); }
 static void key(const SDL_KeyboardEvent&e) {
     SDL_Keycode k = e.key; dirty = true; bool go = k == SDLK_RETURN || k == SDLK_KP_ENTER, act = go || k == SDLK_SPACE; int step = k == SDLK_DOWN || k == SDLK_RIGHT ? 1 : k == SDLK_UP || k == SDLK_LEFT ? -1 : 0;
     if (browsing) { int n = (int)dirs.size(); if (k == SDLK_ESCAPE) browsing = false; else if (k == SDLK_BACKSPACE) { sel = 0; open_row(); } else if (k == SDLK_RIGHT || k == SDLK_LEFT) { if (k == SDLK_LEFT) sel = 0; open_row(); } else if (step) sel = std::clamp(sel + step, 0, n); else if (k == SDLK_PAGEDOWN || k == SDLK_PAGEUP) sel = std::clamp(sel + (k == SDLK_PAGEDOWN ? ROWS : -ROWS), 0, n); else if (go) accept_dir(); top = std::clamp(top, max(0, sel - ROWS + 1), sel); return; }
@@ -311,7 +355,7 @@ static void key(const SDL_KeyboardEvent&e) {
     keys = true; int n = (int)std::size(all), i = (int)(std::find(all, all + n, focus) - all), group = focus / 10 * 10;
     if (k == SDLK_TAB) { int d = e.mod & SDL_KMOD_SHIFT ? n - 1 : 1; do i = (i + d) % n; while (!enabled(all[i])); focus = all[i]; }
     else if (step) { for (int j = 0; j < n; j++) { i = (i + step + n) % n; if (all[i] / 10 * 10 == group && enabled(all[i])) break; } if (all[i] / 10 * 10 == group) focus = all[i]; if (group < SIZE_) command(focus); }
-    else if (k == SDLK_SPACE) command(focus); else if (go) command(focus >= FOLDER || focus == SIZE_ ? focus : ready() ? PLAY : FOLDER); }
+    else if (k == SDLK_SPACE) command(focus); else if (go) command(focus >= FOLDER || focus == SIZE_ ? focus : playable() ? PLAY : FOLDER); }
 static void mouse(const SDL_Event&e) {
     double d = SDL_GetWindowPixelDensity(win), x, y; auto at = [&](float a, float b) { x = (a * d - can.ox) / can.k; y = (b * d - can.oy) / can.k; };
     if (e.type == SDL_EVENT_MOUSE_WHEEL) { if (browsing) { top = std::clamp(top - (int)lroundf(e.wheel.y * 3), 0, max(0, (int)dirs.size() + 1 - ROWS)); dirty = true; } return; }
@@ -341,24 +385,36 @@ static void title_bars() {
     if (!d || !plug) SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "SDL_VIDEO_DRIVER", "x11", true); }
 static void surroundings() { title_bars(); SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "SDL_APP_ID", "screamer", true); }      // (the games inherit the environment)
 static bool open_window() {
-    surroundings(); SDL_SetAppMetadata("Screamer", "1.0", "screamer"); SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
+    surroundings(); SDL_SetAppMetadata("Screamer", "1.1", "screamer"); SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
     if (!SDL_Init(SDL_INIT_VIDEO)) { fprintf(stderr, "Screamer: no display (%s)\n", SDL_GetError()); return false; } CHOSEN = SDL_RegisterEvents(1); x11_errors();
     if (!fonts[0].load(own_dir() / "Roboto-Regular.ttf") || !fonts[1].load(own_dir() / "Roboto-Bold.ttf")) { fprintf(stderr, "Screamer: its fonts are missing\n"); return false; }
     SDL_DisplayID d = SDL_GetPrimaryDisplay(); double k = max(1.f, SDL_GetDisplayContentScale(d)); SDL_Rect u; if (SDL_GetDisplayUsableBounds(d, &u) && u.h > 300) k = min(k, min((u.h - 48) / (double)H, u.w / (double)W));     // less on a display too low for the whole window
     win = SDL_CreateWindow("Screamer", (int)lround(W * k), (int)lround(H * k), SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN); if (win) ren = SDL_CreateRenderer(win, nullptr); if (!ren && win) ren = SDL_CreateRenderer(win, "software"); if (!ren) { fprintf(stderr, "Screamer: no window (%s)\n", SDL_GetError()); return false; }
-    if (SDL_Surface*i = SDL_LoadSurface((own_dir() / "icon.png").c_str())) { SDL_SetWindowIcon(win, i); SDL_DestroySurface(i); } focus = ready() ? PLAY : FOLDER; SDL_ShowWindow(win); return true; }
-#ifdef LAUNCHER_TEST
+    if (SDL_Surface*i = SDL_LoadSurface((own_dir() / "icon.png").c_str())) { SDL_SetWindowIcon(win, i); SDL_DestroySurface(i); } focus = playable() ? PLAY : FOLDER; SDL_ShowWindow(win); return true; }
+#ifdef SHARE_TEST
+#include "../tests/share_test.cpp"
+#elif defined(LAUNCHER_TEST)
 #include "../tests/launcher_test_linux.cpp"
 #else
 /// Started by another launcher (recomplauncher.json): --play=screamer1|screamer2|rally --game=FOLDER starts that game at once, without the window, and
 /// ends with it. The settings are those of Screamer.ini, which is only read. -1: no game was asked for; 20: it can't be started.
+/// Converts the game if that hasn't been done, without a window; tells how far it is.
+static bool set_up(Launcher&l, int t, const fs::path&copy) {
+    l.s.title = t; fs::path f = play_folder(copy, t); if (is_converted(t) && !f.empty()) { l.s.folder[t] = f.string(); return true; }
+    if (copy.empty()) { l.look(); return l.state == Launcher::Ready; }
+    l.convert(copy); while (l.busy()) { if (l.step() && l.busy()) { printf("progress %.2f %s\n", l.at, l.what.c_str()); fflush(stdout); } SDL_Delay(50); } return l.error.empty(); }
+/// --prepare --screamer1=COPY --screamer2=COPY --rally=COPY (each if wanted): only the set-up, for another launcher.
+static int prepare(const string (&copy)[3]) {
+    Launcher l; l.keep = false; for (int t = 0; t < 3; t++) if (shared() && !copy[t].empty() && !set_up(l, t, copy[t])) { printf("wrong-input %s %s\n", titles[t].id, l.error.c_str()); return 20; }
+    printf("progress 1 Already built\n"); return 0; }
 static int direct(int n, char**a) {
+    { string copy[3]; bool only = false; for (int i = 1; i < n; i++) { string x = a[i]; if (x == "--prepare") only = true; for (int t = 0; t < 3; t++) if (x.starts_with(string("--") + titles[t].id + "=")) copy[t] = x.substr(strlen(titles[t].id) + 3); } if (only) return prepare(copy); }
     string id, dir; for (int i = 1; i < n; i++) { string x = a[i]; if (x.starts_with("--play=")) id = x.substr(7); else if (x.starts_with("--game=")) dir = x.substr(7); } if (id.empty()) return -1;
-    Launcher l; int t = 0; while (t < 3 && titles[t].id != id) t++;
-    if (t < 3) { l.s.title = t; if (!dir.empty()) l.s.folder[t] = dir; if (env("RECOMPLAUNCHER_MODE") == "bigpicture") l.s.fullscreen = true; surroundings(); int code = 0; if (l.play(false)) { SDL_WaitProcess(l.game, true, &code); return code < 0 ? 128 - code : code; } }
+    Launcher l; l.keep = false; int t = 0; while (t < 3 && titles[t].id != id) t++;
+    if (t < 3) { l.s.title = t; if (!dir.empty()) l.s.folder[t] = dir; if (env("RECOMPLAUNCHER_MODE") == "bigpicture") l.s.fullscreen = true; surroundings(); int code = 0; bool ok = !shared() || set_up(l, t, l.s.folder[t]); if (ok && l.play(false)) { SDL_WaitProcess(l.game, true, &code); return code < 0 ? 128 - code : code; } }
     string why = t == 3 ? "There is no game called \u201c" + id + "\u201d." : l.error.empty() ? l.status() : l.error; fprintf(stderr, "%s\n", why.c_str()); std::ofstream(l.log, std::ios::app) << why << "\n"; return 20; }
 int main(int n, char**a) {
     if (int r = direct(n, a); r != -1) return r;
     Launcher la; L = &la; if (!open_window()) return 1; SDL_Event e;
-    for (;;) { if (SDL_WaitEventTimeout(&e, L->game ? 100 : 1000)) do if (!handle(e)) { SDL_Quit(); return 0; } while (SDL_PollEvent(&e)); after_game(); if (dirty && !L->game) show(); } }
+    for (;;) { if (SDL_WaitEventTimeout(&e, L->game || L->busy() ? 100 : 1000)) do if (!handle(e)) { L->cancel(); SDL_Quit(); return 0; } while (SDL_PollEvent(&e)); after_game(); if (L->step()) refresh(); if (dirty && !L->game) show(); } }
 #endif

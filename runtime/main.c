@@ -61,12 +61,12 @@ static void bios_stub(int n){            // default handler for a hardware vecto
     else { c.eip=0; do_int(n); }
     IRET(); }
 static int onlyint; // SCR_INTERP=1: run everything in the interpreter, to tell translation errors from runtime errors
-int known(u32 a){ return a>=mod.base&&a<mod.end&&!onlyint&&ftab[a-mod.base]; }
+int known(u32 a){ return a>=code_mod.base&&a<code_mod.end&&!onlyint&&ftab[a-code_mod.base]; }
 // addresses inside the program that were reached but are no entry point: candidates for tools/games/NAME.entries
 static void missed(u32 a){ static u32 seen[4096]; static int n; for(int i=0;i<n;i++)if(seen[i]==a)return; if(n<4096)seen[n++]=a; LOG("interpreting %x\n",a-BIAS);
     const char*f=getenv("SCR_ENTRIES"); if(f){ FILE*o=fopen(f,"a"); if(o){ fprintf(o,"%x\n",a-BIAS); fclose(o); } } }
 void dispatch(u32 a){
-    if(a>=mod.base&&a<mod.end){ void(*f)(void)=ftab[a-mod.base]; if(onlyint){interp(a);return;} if(f){ f(); return; } missed(a); interp(a); return; }
+    if(a>=code_mod.base&&a<code_mod.end){ void(*f)(void)=ftab[a-code_mod.base]; if(onlyint){interp(a);return;} if(f){ f(); return; } missed(a); interp(a); return; }
     if(a>=BIOS_STUB&&a<BIOS_STUB+256){ bios_stub((int)(a-BIOS_STUB)); return; }
     if(a>=0x10000&&a<RAM_SIZE){ interp(a); return; }        // code loaded or generated at run time
     char t[80]; snprintf(t,sizeof t,"jump to %08x",a); crash(t); }
@@ -92,8 +92,8 @@ __attribute__((noinline)) void guest_exit(int code){ (void)code; LONGJMP(exitjb)
 // Has the program changed code in a way the recompiler did not foresee? (constants it did foresee are read from memory)
 void smc_audit(void){
     const char*f=getenv("SCR_SMC"); if(!f&&!verbose)return; FILE*o=f?fopen(f,"a"):0; int pi=0,bad=0;
-    for(int k=0;k<mod.ninsn;k++){ u32 a=mod.insn[k],e=k+1<mod.ninsn?mod.insn[k+1]:a+1; while(mod.patched[pi].addr&&mod.patched[pi].addr<a)pi++; const struct patch*p=mod.patched[pi].addr==a?&mod.patched[pi]:0;
-        for(u32 q=a;q<e&&q<a+15;q++) if(M[q]!=orig[q-mod.base]&&!(p&&p->bytes>>(q-a)&1)){ if(bad++<40)WARN("unforeseen code change at %x (instruction %x): %02x -> %02x\n",q-BIAS,a-BIAS,orig[q-mod.base],M[q]); if(o)fprintf(o,"%x\n",q-BIAS); } }
+    for(int k=0;k<code_mod.ninsn;k++){ u32 a=code_mod.insn[k],e=k+1<code_mod.ninsn?code_mod.insn[k+1]:a+1; while(code_mod.patched[pi].addr&&code_mod.patched[pi].addr<a)pi++; const struct patch*p=code_mod.patched[pi].addr==a?&code_mod.patched[pi]:0;
+        for(u32 q=a;q<e&&q<a+15;q++) if(M[q]!=orig[q-code_mod.base]&&!(p&&p->bytes>>(q-a)&1)){ if(bad++<40)WARN("unforeseen code change at %x (instruction %x): %02x -> %02x\n",q-BIAS,a-BIAS,orig[q-code_mod.base],M[q]); if(o)fprintf(o,"%x\n",q-BIAS); } }
     if(o)fclose(o); LOG("code audit: %d unforeseen bytes\n",bad); }
 
 // --- x87 slow paths -----------------------------------------------------
@@ -107,13 +107,33 @@ void frstor(u32 a){ fldenv(a);for(u32 i=0;i<8;i++)ST(i)=rf80(a+28+i*10); }
 void fprem(void){ ST(0)=fmod(ST(0),ST(1));c.fc=0; }
 void fxam(void){ double v=ST(0); c.fc=(isnan(v)?0x100:isinf(v)?0x500:v==0?0x4000:0x400)|(signbit(v)?0x200:0); }
 
+#ifdef GAME_LIB
+#ifndef _WIN32
+#include <dlfcn.h>
+#define lib_open(f) dlopen(f,RTLD_NOW|RTLD_LOCAL)
+#define lib_find(l) dlsym(l,"mod")
+#define lib_error() dlerror()
+#else
+#define lib_open(f) win_lib(f)
+#define lib_find(l) win_find(l,"mod")
+#define lib_error() win_error()
+// what convert/needs/*.def hands out: named here so that they are part of the program
+void sincos(double,double*,double*); void*const lib_math[]={memcpy,memset,memmove,memcmp,exp2,log2,tan,atan2,remainder,sin,cos,sincos,ldexp,fmod,floor,ceil,trunc,rint,nearbyint,round};
+#endif
+const struct module*modp;
+// ID.code beside ID.bin
+static void load_code(const char*image){ char f[1200]; int n=(int)strlen(image)-4; snprintf(f,sizeof f,"%.*s.code",n<0?0:n,image); void*l=lib_open(f); modp=l?(const struct module*)lib_find(l):0; if(!modp){ WARN("cannot load the converted game: %s\n",lib_error()); exit(1); } }
+#else
+#define load_code(image)
+#endif
 static void run(const char*image){
-    ftab=calloc(mod.end-mod.base,sizeof*ftab); for(int i=0;i<mod.n;i++)ftab[mod.f[i].addr-mod.base]=mod.f[i].fn;
+    load_code(image);
+    ftab=calloc(code_mod.end-code_mod.base,sizeof*ftab); for(int i=0;i<code_mod.n;i++)ftab[code_mod.f[i].addr-code_mod.base]=code_mod.f[i].fn;
     FILE*f=fopen(image,"rb"); if(!f){perror(image);exit(1);} u32 h[2]; while(fread(h,4,2,f)==2) if(fread(M+h[0],1,h[1],f)!=h[1]){WARN("short image\n");exit(1);} fclose(f);
-    orig=malloc(mod.end-mod.base); memcpy(orig,M+mod.base,mod.end-mod.base);
+    orig=malloc(code_mod.end-code_mod.base); memcpy(orig,M+code_mod.base,code_mod.end-code_mod.base);
     onlyint=getenv("SCR_INTERP")!=0; hw_init(); dos_init(); fninit(); game_init();
-    c.r[ESP]=mod.esp; c.iff=1; setseg(CS,8);setseg(DS,0x10);setseg(SS,0x10);setseg(ES,0x24);
-    if(!SETJMP(exitjb)) dispatch(mod.entry); }
+    c.r[ESP]=code_mod.esp; c.iff=1; setseg(CS,8);setseg(DS,0x10);setseg(SS,0x10);setseg(ES,0x24);
+    if(!SETJMP(exitjb)) dispatch(code_mod.entry); }
 // memory, crash report, priority: SCR_ALARM=N ends a test that hangs
 #ifdef _WIN32
 #define real_path win_path

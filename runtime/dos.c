@@ -25,7 +25,7 @@ static u16 newsel(u32 base){ int i=nextsel; while(i<8192&&selu[i])i++; if(i>=819
 static void freesel(u16 s){ int i=s>>3; if(i>=0x10&&selu[i]){ selu[i]=0; selb[i]=0; if(i<nextsel)nextsel=i; } }
 static void str(u32 a,const char*s){ memcpy(M+a,s,strlen(s)+1); }
 void dos_init(void){
-    xheap=0; for(int i=0;i<mod.nobj;i++)if(mod.obj[i][0]+mod.obj[i][1]>xheap)xheap=mod.obj[i][0]+mod.obj[i][1]; xheap=(xheap+0x1ffff)&~0xffffu; xend=xheap+0x2000000; ndb=0; nextsel=0x10; memset(selu,0,sizeof selu); curdrv=2; dta=PSP_LIN+0x80; memset(cwd,0,sizeof cwd); memset(selb,0,sizeof selb); memset(rmvec,0,sizeof rmvec);
+    xheap=0; for(int i=0;i<code_mod.nobj;i++)if(code_mod.obj[i][0]+code_mod.obj[i][1]>xheap)xheap=code_mod.obj[i][0]+code_mod.obj[i][1]; xheap=(xheap+0x1ffff)&~0xffffu; xend=xheap+0x2000000; ndb=0; nextsel=0x10; memset(selu,0,sizeof selu); curdrv=2; dta=PSP_LIN+0x80; memset(cwd,0,sizeof cwd); memset(selb,0,sizeof selb); memset(rmvec,0,sizeof rmvec);
     for(int i=0;i<256;i++){ pmvec[i].sel=8; pmvec[i].off=BIOS_STUB+i; }
     selb[0x24>>3]=PSP_LIN; selb[0x2c>>3]=ENV_LIN;
     w16(PSP_LIN+0x2c,0x2c); w16(PSP_LIN+2,0xa000); w8(PSP_LIN+0x80,0); w8(PSP_LIN+0x81,13);

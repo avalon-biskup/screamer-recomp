@@ -102,6 +102,20 @@ Follows docs/ADD-SUPPORT.md of github.com/elripalda/RecompLauncher. The file is 
 * The folder check there is one file name: SCREAM.DAT for Screamer (GOG's cue sheet), as the other two games have a STARTH.EXE as well.
 * Settings are the launcher's own keys in Screamer.ini. After changing one, a window size or a game: `tools/recomplauncher_check.py [SCHEMA]`.
 
+## The version for sharing (`share.sh mac|win|linux`, `convert/`): no game code inside
+* `convert GAME SOURCE OUT_DIR` makes GAME.code (a library: the converted program) and GAME.bin from the player's copy, once. The programs built with `GAME_LIB`
+  (target `open_games`) load them. Clang, lld (LLVM 18, one processor each) and capstone are inside `convert`: no compiler is needed on the player's computer.
+* Libraries: `convert/setup.sh LLVM_SOURCE CAPSTONE_SOURCE mac|win|linux`, once each. They end up in build/deps.
+* `convert/translate.cpp` is `tools/recomp.py` once more, with the same output byte for byte: change both. `games.cpp`, `headers.cpp` are made by `mkgames.py`.
+* `convert/needs/GAME.def`: what a program hands to its converted code. On Windows the library takes it from GAME.exe by name (so the programs cannot be renamed),
+  on Linux as scr_NAME, because a program's plain names would take the place of equal ones in SDL and the graphics driver.
+* `convert/import.cpp`: folder, Mac app, .cue/.bin (also one file per track), .iso, zip of any. From Rally's CD it puts the installed folder together; what the
+  installer would write (SCREAMER.CFG, SETUP.CFG) it writes itself. The game asks for its CD, so an image is needed; an .iso has no music.
+* The launchers know that they are the shared version by the converter beside them. `--prepare --GAME=COPY` is the set-up step for RecompLauncher.
+* Its pictures are drawn by `tools/make_icon.swift`; those in art/ come from the games. `tools/share_check.py` makes sure that nothing from the games is packed.
+* Tests: `tests/convert_test.sh DIR`, `tests/share_test.sh mac|win|linux FILE DIR`. All pass for the three finished files (2026-12-30); Linux on 22.04 and 26.04.
+* Not checked: a GOG Mac copy, the warning for unsigned programs, macOS before 27, a real PC, RecompLauncher itself (its rules are followed), how fast races are with converted code on Windows and Linux.
+
 ## Speed
 Measured 2026-12-22 on an M4 Pro, races at 16:9 with `tests/perf.sh DIR` (drawing: one frame in between):
 Screamer 5.9 -> 2.7 ms, Screamer 2 1.35 -> 1.0, Rally 2.1 -> 1.4; processor 100% of a core -> about 30, 14 and 16%.

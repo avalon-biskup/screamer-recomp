@@ -35,6 +35,7 @@ Three DOS racing classics turned into real macOS, Windows and Linux programs. No
 | 🎮 **Modern controllers** | Analog steering, triggers that accelerate and brake by as much as you press them, and buttons you can change |
 | 🏁 **One launcher, three games** | Choose the game, the window and the options, then play |
 | 🍎🪟🐧 **macOS, Windows and Linux** | Native programs, with nothing else to install |
+| 📀 **Bring your own copy** | Choose your GOG game or CD image, and the launcher sets it up in about a minute |
 | 🕹️ **Or just like in the nineties** | Switch widescreen and 60 fps off to get the original 4:3 picture and pace |
 
 ## 📸 Before and after
@@ -143,47 +144,49 @@ The games' own files are only read, never changed. Saves and records are kept ap
 ## 🚀 Get started
 
 > [!IMPORTANT]
-> **Install the games first.** They are not included, and the launcher cannot open an installer such as a GOG `.pkg` or `.exe`. It needs the
-> folder of a game that is already installed.
+> **Bring your own games.** Nothing from them is in the downloads. The launcher makes the program from your own copy, once, in about a
+> minute. **Install a GOG game first:** the launcher cannot open an installer such as a GOG `.pkg` or `.exe`.
 
-### Which versions work
+### 1. Download
 
-| Game | Use | The folder must hold |
-|---|---|---|
-| **Screamer** | The **GOG** release (recommended, the one this was made and tested with) | `STARTH.EXE` |
-| **Screamer 2** | The **GOG** release (recommended, the one this was made and tested with) | `S2_3DFX.EXE` |
-| **Screamer Rally** | The original **CD**, in any language: they all have the same 3dfx program | `STRT3FX.EXE` |
-
-Each folder also needs its `GFX` and `DATA` folders. The launcher checks the program and refuses any other version, including
-the versions of Rally made for other graphics cards. A GOG copy of Rally has not been tested. Rally's music plays from a CD image with its `.cue` file, in the game's
-folder.
-
-### Then
-
-1. **Install each game**, for example with its GOG installer.
-2. **[Build](#-build-it-yourself)** the version for your computer. There is no download: the finished programs contain code translated from
-   the games.
-3. **Open the launcher** and choose the folder that holds the file in the table above. If the installed game is a Mac app, that folder is
-   inside it: right-click the app, choose *Show Package Contents*, and copy the folder out.
-4. Choose your options and press **Play**.
+From the **[releases page](https://github.com/avalon-biskup/screamer-recomp/releases/latest)**:
 
 | | 🍎 macOS | 🪟 Windows | 🐧 Linux |
 |---|---|---|---|
+| **File ending in** | `macos-arm64.zip` | `windows-x64.zip` | `linux-x86_64.AppImage` |
 | **Needs** | Apple silicon, macOS 14 or later | 64-bit Windows 10 (1903 or later) or 11 | 64-bit PC, Ubuntu 22.04 or later (or another Linux with glibc 2.35), OpenGL 3.3 |
-| **Open** | `Screamer.app` | `Screamer.exe`, keeping the `program` folder beside it | `Screamer-x86_64.AppImage`, after allowing it to run as a program in its *Properties* |
-| **Settings and saves** | `~/Library/Application Support/Screamer` | `%APPDATA%\Screamer` | `~/.local/share/Screamer` |
+| **Open** | `Screamer.app` | `Screamer.exe`, keeping the `program` folder beside it | The file itself, after allowing it to run as a program in its *Properties* |
+| **Settings, saves, converted games** | `~/Library/Application Support/Screamer` | `%APPDATA%\Screamer` | `~/.local/share/Screamer` |
 | **Logs** (the last six games) | `~/Library/Logs/Screamer` | same folder | same folder |
 
-If the AppImage does not start, try `./Screamer-x86_64.AppImage --appimage-extract-and-run`.
+The programs are not signed, so your computer may warn you the first time:
+
+- **macOS:** try to open it once, then choose *Open Anyway* in *System Settings → Privacy & Security*.
+- **Windows:** *More info*, then *Run anyway*.
+- **Linux:** if the AppImage does not start, start it in a terminal with `--appimage-extract-and-run` after its name.
+
+### 2. Choose your copy
+
+| Game | Which release | What to choose |
+|---|---|---|
+| **Screamer** | **GOG** | The installed game (its folder, or the Mac app), or a zip of it |
+| **Screamer 2** | **GOG** | The installed game (its folder, or the Mac app), or a zip of it |
+| **Screamer Rally** | The original **CD**, in any language | An image of the CD (`.cue` with its `.bin`, or `.iso`), a zip of it, or the installed game's folder with the image inside |
+
+The launcher checks your copy and refuses other versions, including the versions of Rally made for other graphics cards. Rally always
+needs its CD image, and its music plays only from a `.cue` image: an `.iso` has none.
+
+### 3. Play
+
+Press **Set Up**, wait for the bar, choose your options and press **Play**. Your copy is only read, never changed. Keep it where it is: the
+games still read their tracks, cars and music from it.
 
 ### With RecompLauncher
 
-The versions you build also work in [RecompLauncher](https://recomplauncher.com): each game gets its own page and tile, asks for its folder once, and
-starts without this project's launcher. The options are on the game's page, and saves, settings and the log are kept in the `recompdata`
-folder beside the program.
-
-There is no download there either, so add your own build: unpack a file made by `./release.sh`, switch on *Settings → Developers → Developer
-tools*, and choose the unpacked folder under *Add a build*.
+The same files also work with [RecompLauncher](https://recomplauncher.com)'s format: each game asks for your copy once, is set up, and
+then starts without this project's launcher. Saves, settings and the log are kept in the `recompdata` folder beside the program. It is not
+in their catalogue, so add it yourself: unpack the file, switch on *Settings → Developers → Developer tools*, and choose the unpacked folder
+under *Add a build*. This has been checked against their rules, but not yet tried inside RecompLauncher.
 
 ## 🎮 Controls
 
@@ -206,6 +209,7 @@ controllers, the one used first is player 1.
 ## 📋 Good to know
 
 - **Windows and Linux** have not been tested on a real PC yet, only in CrossOver and in emulated Ubuntu 22.04 and 26.04, where all three games run.
+- **Your copy:** tested with the GOG games for Windows, and with Rally's French CD. The Mac app from GOG has not been tested.
 - **macOS:** every part is built for macOS 14, but it has only been run on macOS 27 so far.
 - **Screamer** does not use a 3dfx version. It gets widescreen and 60 fps, but keeps its own 400-line picture.
 - **60 fps** covers the races. The picture is about 0.02 seconds later than without it.
@@ -226,10 +230,17 @@ export SCREAMER_GAMES="$HOME/Games"
 ./app.sh DEST       # Screamer.app, for macOS
 ./win.sh DEST       # Screamer for Windows, and a zip of it
 ./linux.sh DEST     # Screamer-x86_64.AppImage
-./release.sh 1.0    # all three, each in one file, for RecompLauncher
 ```
 
-The SDL3 source is on [its releases page](https://github.com/libsdl-org/SDL/releases).
+These hold code from your games, ready to play. The downloads, which hold none, are made like this:
+
+```bash
+convert/setup.sh LLVM CAPSTONE mac   # once for each of mac, win and linux: the compiler that goes inside
+./share.sh mac DEST                  # or win, or linux
+./release.sh VERSION                 # all three
+```
+
+The SDL3 source is on [its releases page](https://github.com/libsdl-org/SDL/releases), and so are those of [LLVM](https://github.com/llvm/llvm-project/releases/tag/llvmorg-18.1.8) (18.1.8) and [Capstone](https://github.com/capstone-engine/capstone/releases).
 
 `./play.sh 1`, `2` or `rally` starts a game without the launcher.
 
@@ -245,13 +256,15 @@ The SDL3 source is on [its releases page](https://github.com/libsdl-org/SDL/rele
 </details>
 
 > [!WARNING]
-> `gen/`, `build/`, `art/` and the finished programs contain code and pictures from the games. Keep them to yourself.
+> `gen/`, `build/`, `art/` and what `app.sh`, `win.sh` and `linux.sh` make contain code and pictures from the games. Keep them to yourself. Only
+> the files from `share.sh` are free of them.
 
 <details>
 <summary><b>How it works, in short</b></summary>
 <br>
 
-The programs in your own copies are translated from DOS machine code to C, then compiled for your computer. A small runtime
+The programs in your own copies are translated from DOS machine code to C, then compiled for your computer. The downloads carry a small
+compiler that does this on your own computer. A small runtime
 stands in for DOS, the sound card, the CD drive and the 3dfx card, and draws with Metal on macOS, Direct3D 11 on Windows and OpenGL on
 Linux.
 
@@ -267,6 +280,7 @@ calls are to be read. None of its code is included.
 |---|---|
 | [SDL3](https://www.libsdl.org) | Windows, sound and controllers |
 | [Capstone](https://www.capstone-engine.org) | Reads the games' machine code for the translator |
+| [LLVM, Clang and LLD](https://llvm.org) | Compile the translated games on your computer |
 | [stb](https://github.com/nothings/stb) and [Roboto](https://github.com/googlefonts/roboto-classic) | Pictures and text in the Linux launcher |
 | [AppImage runtime](https://github.com/AppImage/type2-runtime) | Makes the Linux version a single file |
 
@@ -275,9 +289,9 @@ Windows and Linux versions.
 
 ## 📄 Licence
 
-The code of this project is under the [GNU General Public License, version 3](LICENSE). The parts made by others (stb, Roboto) keep their own
-licences. The games are not covered: their code, data, names and pictures belong to their owners, and so does what the finished programs
-contain of them.
+The code of this project is under the [GNU General Public License, version 3](LICENSE). The parts made by others (LLVM, Capstone, SDL, stb, Roboto) keep
+their own licences. The games are not covered: their code, data, names and pictures belong to their owners, and so does what is made from
+your copy.
 
 ---
 

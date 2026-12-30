@@ -46,11 +46,15 @@ final class Launcher: ObservableObject {
         case none             // folder not chosen yet
         case gone(String)     // chosen before, and not there now
         case unsupported(String)
+        case found(URL)       // the shared version: right, but not converted for this computer yet
         case ready(URL)
     }
 
     @Published private(set) var files = Files.none
     @Published private(set) var running = false
+    /// How far the conversion of a game is (0...1), and what it is doing.
+    @Published private(set) var progress: (Double, String)?
+    private var converting: Process?
     @Published var error: String?
     @Published var settings: Settings
     /// The connected controllers, while the controller's page is shown.
@@ -69,10 +73,28 @@ final class Launcher: ObservableObject {
     nonisolated static let iniURL = support.appendingPathComponent("Screamer.ini")
     nonisolated static let log = launcherData != nil || ProcessInfo.processInfo.environment["SCREAMER_SUPPORT"] != nil ? support.appendingPathComponent("game.log") : FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Logs/\(AppInfo.name)/game.log")
+    /// The shared version holds no game code: `convert` makes it from the player's copy (convert/), into this folder.
+    nonisolated static let converter = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/convert")
+    nonisolated static let isShared = FileManager.default.isExecutableFile(atPath: converter.path)
+    nonisolated static let converted = support.appendingPathComponent("Converted", isDirectory: true)
+    /// Made by this version of the converter?
+    nonisolated static func isConverted(_ title: Title) -> Bool {
+        let stamp = Bundle.main.object(forInfoDictionaryKey: "ConverterStamp") as? String ?? "?"
+        let made = try? String(contentsOf: converted.appendingPathComponent(title.rawValue + ".made"), encoding: .utf8)
+        return made?.hasPrefix(stamp + " ") == true && ["code", "bin"].allSatisfy { FileManager.default.fileExists(atPath: converted.appendingPathComponent(title.rawValue + "." + $0).path) }
+    }
+    /// The folder to play from when the player's copy is `copy` (a folder, or something the converter has unpacked).
+    nonisolated static func playFolder(_ copy: String?, _ title: Title) -> String? {
+        [copy, converted.appendingPathComponent(title.rawValue).path].compactMap { $0 }
+            .first { if case .ready = check(URL(fileURLWithPath: $0, isDirectory: true), title) { return true } else { return false } }
+    }
     var saves: URL { Self.support.appendingPathComponent(settings.title.name) }
+
+    private(set) static weak var current: Launcher?
 
     init() {
         settings = Settings(IniFile(url: Self.iniURL))
+        Self.current = self
         checkFolder()
     }
 
@@ -87,6 +109,7 @@ final class Launcher: ObservableObject {
         let folder = URL(fileURLWithPath: path, isDirectory: true)
         files = Self.find(title.program, in: folder) == nil ? .gone(path) : Self.check(folder, title)
         if case .ready = files, settings.folders[title] == nil { settings.folders[title] = path }
+        if Self.isShared, case .ready(let url) = files, !Self.isConverted(title) { files = .found(url) }
     }
 
     /// A folder with the game's name beside the app, where the app was built, or beside the other game's folder.
@@ -96,22 +119,30 @@ final class Launcher: ObservableObject {
         let places = [Bundle.main.bundleURL.deletingLastPathComponent(), built].compactMap { $0 }
             + ini.folders.values.map { URL(fileURLWithPath: $0).deletingLastPathComponent() }
         return places.map { $0.appendingPathComponent(title.name) }
-            .first { if case .ready = check($0, title) { return true } else { return false } }?.path
+            .first { if case .ready = check($0, title) { return true } else { return false } }?.path ?? (isShared ? playFolder(nil, title) : nil)
     }
 
     func chooseFolder() {
         let panel = NSOpenPanel()
-        panel.message = "Choose your \(settings.title.name) folder (the one with \(settings.title.program))"
+        panel.message = !Self.isShared ? "Choose your \(settings.title.name) folder (the one with \(settings.title.program))"
+            : settings.title == .rally ? "Choose your Screamer Rally: its CD image (.cue, .iso), a zip, or the installed game with the CD image in it"
+            : "Choose your \(settings.title.name): the installed GOG game (folder or Mac app), or a zip of it"
         panel.prompt = "Choose"
         panel.canChooseDirectories = true
-        panel.canChooseFiles = false
+        panel.canChooseFiles = Self.isShared
         if panel.runModal() == .OK, let url = panel.url { use(url) }
     }
 
     /// Takes the folder, or the one inside it that holds a game. A wrong one never replaces a working one.
     func use(_ chosen: URL) {
-        guard !running else { return }
+        guard !running, progress == nil else { return }
         error = nil
+        if Self.isShared {
+            // a game's folder selects its game; anything else is looked through for the game shown
+            if let title = Title.allCases.first(where: { if case .ready = Self.check(chosen, $0) { return true } else { return false } }) { settings.title = title }
+            convert(chosen)
+            return
+        }
         let fm = FileManager.default
         var isFolder: ObjCBool = false
         fm.fileExists(atPath: chosen.path, isDirectory: &isFolder)
@@ -174,6 +205,7 @@ final class Launcher: ObservableObject {
 
     func arguments(for folder: URL) -> [String] {
         var a = ["--game", folder.path, "--save", saves.path, "--log", Self.log.path, "--fps", settings.smooth ? "60" : "original"]
+        if Self.isShared { a += ["--image", Self.converted.appendingPathComponent(settings.title.rawValue + ".bin").path] }
         if settings.upscale { a.append("--upscale") }
         if settings.buttons != Settings.originalButtons { a += ["--pad", settings.padArgument] }
         if let pad = settings.pad { a += ["--controller", pad.id] }
@@ -185,6 +217,64 @@ final class Launcher: ObservableObject {
         // a test starts the packaged app unseen (tests/app_test.sh)
         if let extra = ProcessInfo.processInfo.environment["SCREAMER_ARGS"] { a += extra.split(separator: " ").map(String.init) }
         return a
+    }
+
+    // MARK: The shared version: converting a game
+
+    private func converterProcess(_ copy: URL) -> Process {
+        let process = Process()
+        process.executableURL = Self.converter
+        process.arguments = [settings.title.rawValue, copy.path, Self.converted.path]
+        return process
+    }
+
+    /// Makes the shown game's program from the player's copy. A copy that doesn't fit never replaces a working one.
+    func convert(_ copy: URL) {
+        guard Self.isShared, converting == nil, !running else { return }
+        let title = settings.title, process = converterProcess(copy), output = Pipe(), errors = Pipe()
+        process.standardOutput = output
+        process.standardError = errors
+        (error, progress, converting) = (nil, (0, "Checking your copy"), process)
+        do { try process.run() } catch {
+            (progress, converting) = (nil, nil)
+            self.error = "Couldn’t start the conversion: \(error.localizedDescription)"
+            return
+        }
+        Task.detached {
+            var folder: String?
+            do {
+                for try await line in output.fileHandleForReading.bytes.lines {
+                    if line.hasPrefix("folder ") { folder = String(line.dropFirst(7)) }
+                    let part = line.split(separator: " ", maxSplits: 2)
+                    if part.count == 3, part[0] == "progress", let done = Double(part[1]) {
+                        await MainActor.run { if self.converting === process { self.progress = (done, String(part[2])) } }
+                    }
+                }
+            } catch {}
+            let why = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            process.waitUntilExit()
+            let ok = process.terminationReason == .exit && process.terminationStatus == 0
+            await MainActor.run { [folder] in
+                (self.progress, self.converting) = (nil, nil)
+                if ok, let folder { self.settings.folders[title] = folder; self.saveSettings() }
+                else if process.terminationReason == .exit {
+                    self.error = why.range(of: "error: ").map { String(why[$0.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines) + "." } ?? "The conversion stopped unexpectedly."
+                }
+                self.checkFolder()
+            }
+        }
+    }
+
+    func stopConverting() { converting?.terminate() }
+
+    /// Without a window: another launcher asks for the game. Nil when it worked, else the reason.
+    func convertNow(_ copy: URL) -> String? {
+        let process = converterProcess(copy), errors = Pipe()
+        process.standardError = errors          // its progress lines go to the caller
+        guard (try? process.run()) != nil else { return "Couldn’t start the conversion." }
+        let why = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        return process.terminationStatus == 0 ? nil : why.replacingOccurrences(of: "error: ", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // MARK: Controllers
@@ -239,7 +329,7 @@ final class Launcher: ObservableObject {
     }
 
     func play() {
-        guard !running else { return }
+        guard !running, progress == nil else { return }
         checkFolder() // its drive may be gone since
         guard case .ready(let folder) = files else { return }
         saveSettings()
@@ -297,8 +387,29 @@ enum Direct {
         exit(cannotStart)
     }
 
+    /// Converts the shown game if that hasn't been done. Nil when it worked, else the reason.
+    static func setUp(_ l: Launcher, _ copy: String?) -> String? {
+        let title = l.settings.title
+        if !(Launcher.isConverted(title) && Launcher.playFolder(copy, title) != nil), let copy, let why = l.convertNow(URL(fileURLWithPath: copy)) { return why }
+        if let folder = Launcher.playFolder(copy, title) { l.settings.folders[title] = folder }
+        return nil
+    }
+
+    /// --prepare --screamer1=COPY --screamer2=COPY --rally=COPY (each if wanted): only the set-up, for another launcher.
+    static func prepare() -> Never {
+        let l = Launcher()
+        for title in Title.allCases {
+            guard Launcher.isShared, let copy = value("--" + title.rawValue), !copy.isEmpty else { continue }
+            l.settings.title = title
+            if let why = setUp(l, copy) { print("wrong-input \(title.rawValue) \(why)"); exit(cannotStart) }
+        }
+        print("progress 1 Already built")
+        exit(0)
+    }
+
     /// Only returns when no game was asked for.
     static func playIfAsked() {
+        if CommandLine.arguments.contains("--prepare") { prepare() }
         guard let id = value("--play") else { return }
         try? FileManager.default.createDirectory(at: Launcher.log.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard let title = Title(rawValue: id) else { fail("There is no game called “\(id)”.") }
@@ -306,6 +417,7 @@ enum Direct {
         l.settings.title = title
         if let folder = value("--game") { l.settings.folders[title] = folder }
         if ProcessInfo.processInfo.environment["RECOMPLAUNCHER_MODE"] == "bigpicture" { l.settings.fullscreen = true }
+        if Launcher.isShared, let why = setUp(l, l.settings.folders[title]) { fail(why) }
         l.checkFolder()
         switch l.files {
         case .ready(let folder):
@@ -315,6 +427,7 @@ enum Direct {
             execv(program, &arguments)
             fail("Couldn’t start the game: \(String(cString: strerror(errno)))")
         case .unsupported(let why): fail(why)
+        case .found: fail("\(title.name) couldn’t be converted.")
         case .notBuilt: fail("\(title.name) isn’t part of this app.")
         case .none, .gone: fail("The \(title.name) folder isn’t there: it must hold \(title.program).")
         }

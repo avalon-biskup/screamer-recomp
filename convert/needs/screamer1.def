@@ -1,0 +1,62 @@
+; what this game's program hands to its converted code (runtime/cpu.h, game.h)
+EXPORTS
+badret
+dispatch
+div_error
+do_int
+fldenv
+flip
+fninit
+fprem
+frstor
+fsave
+fstenv
+fxam
+glide_call
+hlt
+hud_begin
+idle
+interp
+interp_eip
+io_in
+io_out
+op
+pad_in
+pad_out
+rf80
+run_irqs
+set_view
+setseg
+step
+tw_tick
+view_call
+view_draw
+wf80
+world_draw
+c DATA
+budget DATA
+wx DATA
+wo DATA
+rx DATA
+wait_ticks DATA
+; Windows only: elsewhere these come from the C library
+memcpy
+memset
+memmove
+memcmp
+exp2
+log2
+tan
+atan2
+remainder
+sin
+cos
+sincos
+ldexp
+fmod
+floor
+ceil
+trunc
+rint
+nearbyint
+round

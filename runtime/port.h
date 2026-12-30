@@ -19,6 +19,7 @@ typedef void*jb_t[5];
 uint64_t real_ns(void); void nap_real(uint64_t ns);
 int win_reserve(void*at,uint64_t size,uint64_t commit);
 void win_setup(int alarm_s); void win_keys(int game); void win_stack(void);
+void*win_lib(const char*file); void*win_find(void*lib,const char*name); const char*win_error(void);
 void win_exe(char out[1024]); char*win_path(const char*in,char out[1024]);      // the whole path, with / between its parts
 #else
 #include <time.h>

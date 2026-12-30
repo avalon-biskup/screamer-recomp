@@ -4,6 +4,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "port.h"
+#ifdef GAME_LIB                 // the shared version: the game's code is a library made on the player's computer (convert/)
+extern const struct module*modp;
+#define code_mod (*modp)
+#else
+#define code_mod mod
+#endif
 #define RAM_SIZE 0x4000000u
 #define PSP_LIN 0x1000u
 #define ENV_LIN 0x2000u

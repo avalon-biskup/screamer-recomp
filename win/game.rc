@@ -1,2 +1,6 @@
+#ifdef SHARED   // share.sh: nothing from the games
+1 ICON "shared.ico"
+#else
 1 ICON "icon.ico"
+#endif
 1 24 "app.manifest"

@@ -6,45 +6,56 @@
   "inputs": [
     {
       "id": "screamer1",
-      "label": "Your installed Screamer folder",
-      "help": "The installed GOG release: the folder that holds STARTH.EXE, GFX and DATA.",
+      "label": "Your Screamer",
+      "help": "The GOG release, installed (for Windows or Mac): its folder, or a zip of it.",
       "role": "game",
       "formats": [
         {
+          "type": "file",
+          "extensions": [
+            "zip"
+          ]
+        },
+        {
           "type": "folder"
         }
-      ],
-      "check": {
-        "file": "SCREAM.DAT"
-      }
+      ]
     },
     {
       "id": "screamer2",
-      "label": "Your installed Screamer 2 folder",
-      "help": "The installed GOG release: the folder that holds S2_3DFX.EXE, GFX and DATA.",
+      "label": "Your Screamer 2",
+      "help": "The GOG release, installed (for Windows or Mac): its folder, or a zip of it.",
       "role": "game",
       "formats": [
         {
+          "type": "file",
+          "extensions": [
+            "zip"
+          ]
+        },
+        {
           "type": "folder"
         }
-      ],
-      "check": {
-        "file": "S2_3DFX.EXE"
-      }
+      ]
     },
     {
       "id": "rally",
-      "label": "Your installed Screamer Rally folder",
-      "help": "Installed from the original CD, in any language: the folder that holds STRT3FX.EXE, GFX and DATA.",
+      "label": "Your Screamer Rally",
+      "help": "The original CD’s image (.cue with its .bin, or .iso), a zip of it, or the installed game’s folder with the CD image in it.",
       "role": "game",
       "formats": [
         {
+          "type": "file",
+          "extensions": [
+            "cue",
+            "iso",
+            "zip"
+          ]
+        },
+        {
           "type": "folder"
         }
-      ],
-      "check": {
-        "file": "STRT3FX.EXE"
-      }
+      ]
     }
   ],
   "start": {
@@ -53,6 +64,20 @@
       "Screamer-x86_64.AppImage",
       "Screamer.app"
     ]
+  },
+  "prepare": {
+    "program": [
+      "Screamer.exe",
+      "Screamer-x86_64.AppImage",
+      "Screamer.app"
+    ],
+    "args": [
+      "--prepare",
+      "--screamer1={input:screamer1}",
+      "--screamer2={input:screamer2}",
+      "--rally={input:rally}"
+    ],
+    "label": "The game, converted for this computer from your copy"
   },
   "games": [
     {
@@ -338,7 +363,7 @@
     }
   ],
   "exit_codes": {
-    "20": "The game folder is missing or holds another version. Choose it again on the game's page: Screamer and Screamer 2 need the GOG release, Rally the original CD's 3dfx version."
+    "20": "Your copy is missing or is another version. Choose it again on the game's page: Screamer and Screamer 2 need the GOG release, Rally the original CD's 3dfx version."
   },
   "system": {
     "windows": {

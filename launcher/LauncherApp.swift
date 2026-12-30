@@ -34,6 +34,7 @@ struct LauncherApp: App {
     }
 
     final class Delegate: NSObject, NSApplicationDelegate {
+        func applicationWillTerminate(_ note: Notification) { Launcher.current?.stopConverting() }
         // The window is only hidden, not closed, while the game runs.
         func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool {
             app.activationPolicy() == .regular
@@ -218,14 +219,22 @@ struct LauncherView: View {
                 }
             }
             Spacer(minLength: 12)
-            if game.canPlay {
+            if let (done, _) = game.progress {
+                ProgressView(value: done).frame(width: 220)
+                Button("Cancel") { game.stopConverting() }.controlSize(.large)
+            } else if case .found(let folder) = game.files {
+                Button("Change…") { game.chooseFolder() }.controlSize(.large)
+                Button { game.convert(folder) } label: { Text("Set Up").frame(width: 110) }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .keyboardShortcut(.defaultAction)
+            } else if game.canPlay {
                 Button("Change Folder…") { game.chooseFolder() }.controlSize(.large)
                 Button("Show Saves") { game.showSaves() }.controlSize(.large)
                 Button { game.play() } label: { Text("Play").frame(width: 110) }
                     .buttonStyle(.borderedProminent).controlSize(.large)
                     .keyboardShortcut(.defaultAction)
             } else if game.files != .notBuilt {
-                Button("Choose Game Folder…") { game.chooseFolder() }
+                Button(Launcher.isShared ? "Choose Your Copy…" : "Choose Game Folder…") { game.chooseFolder() }
                     .buttonStyle(.borderedProminent).controlSize(.large)
                     .keyboardShortcut(.defaultAction)
             }
@@ -234,9 +243,14 @@ struct LauncherView: View {
     }
 
     private var status: String {
+        if let (_, what) = game.progress { return what + "… This is only needed once." }
         switch game.files {
         case .ready: return "Ready to play"
         case .notBuilt: return "\(game.settings.title.name) isn’t part of this app yet: it has to be built from your own copy of the game (\(game.settings.title.program))."
+        case .found: return "Your copy of \(game.settings.title.name) is here. It has to be set up once for this Mac, which takes less than a minute."
+        case .none where Launcher.isShared: return game.settings.title == .rally
+            ? "Choose your own Screamer Rally: its CD image (.cue or .iso), or a zip of it."
+            : "Choose your own \(game.settings.title.name): the installed GOG game, for Windows or Mac, or a zip of it."
         case .none: return "Choose your own \(game.settings.title.name) folder, the one with \(game.settings.title.program), to play."
         case .gone(let path): return "The game folder isn’t there any more: \(path). Is its drive connected?"
         case .unsupported(let why): return why

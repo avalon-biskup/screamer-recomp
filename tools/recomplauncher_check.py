@@ -55,8 +55,11 @@ swift, others = read('launcher/Game.swift') + read('launcher/Settings.swift'), {
 for g, i in zip(j['games'], j['inputs']):
     if g['id'] != i['id'] or g['inputs'] != [i['id']] or g['args'] != [f'--play={g["id"]}', f'--game={{input:{g["id"]}}}'] or g['saves'] != ['{data}/' + g['name']]: bad.append(f'{g["id"]}: its parts do not fit together')
     for f, s in {'launcher': swift, **others}.items():
-        for x in (g['id'], g['name'], re.search(r'holds (\S+),', i['help'])[1]):
+        for x in (g['id'], g['name']):
             if (x if f == 'launcher' and x == g['id'] else f'"{x}"') not in s: bad.append(f'{f} has no {x}')
+if j['prepare']['program'] != j['start']['program'] or j['prepare']['args'] != ['--prepare'] + [f'--{g["id"]}={{input:{g["id"]}}}' for g in j['games']]: bad.append('prepare: not what the launchers understand')
+for f, s in {'launcher': swift, **others}.items():
+    if '"--prepare"' not in s: bad.append(f'{f} has no --prepare')
 for s in j['settings']:
     keys = {**s['defaults'], **{k: v for c in s['choices'] for k, v in c['set'].items()}}
     for k, v in keys.items():
