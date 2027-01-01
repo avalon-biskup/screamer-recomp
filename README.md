@@ -13,6 +13,8 @@ Three DOS racing classics turned into real macOS, Windows and Linux programs. No
 ![60 fps](https://img.shields.io/badge/races-60%20fps-2ea043?style=flat-square)
 ![Widescreen](https://img.shields.io/badge/widescreen-up%20to%2021%3A9-8957e5?style=flat-square)
 
+<a href="https://recomplauncher.com/game/screamer-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 [At a glance](#-at-a-glance) · [Before and after](#-before-and-after) · [What's new](#-what-was-added) · [Get started](#-get-started) · [Controls](#-controls) · [Build it](#-build-it-yourself) · [Credits](#-built-on-the-work-of-others)
 
 </div>
@@ -183,10 +185,9 @@ games still read their tracks, cars and music from it.
 
 ### With RecompLauncher
 
-The same files also work with [RecompLauncher](https://recomplauncher.com)'s format: each game asks for your copy once, is set up, and
-then starts without this project's launcher. Saves, settings and the log are kept in the `recompdata` folder beside the program. It is not
-in their catalogue, so add it yourself: unpack the file, switch on *Settings → Developers → Developer tools*, and choose the unpacked folder
-under *Add a build*. This has been checked against their rules, but not yet tried inside RecompLauncher.
+Screamer Recomp is [on RecompLauncher](https://recomplauncher.com/game/screamer-recomp), which installs it and keeps it up to date. Each game
+asks for your copy once, is set up, and then starts without this project's launcher. Saves, settings and the log are kept in the
+`recompdata` folder beside the program. This follows their rules, but has not been tried inside RecompLauncher by this project yet.
 
 ## 🎮 Controls
 
