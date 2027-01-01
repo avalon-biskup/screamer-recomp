@@ -125,12 +125,19 @@ static string sha256(const string&d) {
     string s; for (uint32_t x : h) { char t[9]; snprintf(t, 9, "%08x", x); s += t; } return s;
 }
 static string quoted(const fs::path&p) { string n = p.filename(); return "\u201c" + (n.empty() ? p.string() : n) + "\u201d"; }
+/// Screamer and Screamer 2 ask for their CD, as Rally does (which the converter sees to): is there an image the game's program will find (runtime/cd.c)?
+static bool has_cd(const fs::path&f) {
+    for (auto&p : entries(f)) { std::error_code e; string x = p.extension(); if ((strcasecmp(x.c_str(), ".cue") && strcasecmp(x.c_str(), ".dat") && strcasecmp(x.c_str(), ".inst")) || !fs::is_regular_file(p, e) || fs::file_size(p, e) >= 8192) continue;
+        string s = slurp(p); size_t a = s.find("FILE"), q = a == string::npos ? a : s.find('"', a), z = q == string::npos ? q : s.find('"', q + 1); if (z == string::npos || s.find("TRACK", z) == string::npos) continue;
+        string n = s.substr(q + 1, z - q - 1); n = n.substr(n.find_last_of('\\') + 1); if (!n.empty() && !inside(f, n.c_str()).empty()) return true; }
+    return false; }
+static string no_cd(const fs::path&f, int t) { return t > 1 || has_cd(f) ? "" : quoted(f) + " is incomplete: its CD image is missing, and the game asks for its CD. Choose the whole installed GOG game, with " + (t ? "GAME.GOG and GAME.DAT." : "SCREAM.GOG and SCREAM.DAT."); }
 /// Empty: this is the game. Otherwise why not.
 static string check(const fs::path&f, int t) {
     const Title&g = titles[t]; fs::path p = inside(f, g.program); if (p.empty()) return quoted(f) + " is incomplete: " + g.program + " is missing.";
     if (sha256(slurp(p)) != g.sha) return quoted(f) + " is another version of " + g.name + " (" + g.program + " differs). This launcher only runs the version it was built from.";
     if (!is_dir(inside(f, "GFX")) || !is_dir(inside(f, "DATA"))) return quoted(f) + " is incomplete: its GFX or DATA folder is missing.";
-    return "";
+    return no_cd(f, t);
 }
 static fs::path program(int t) { return own_dir() / titles[t].id; }
 
@@ -143,8 +150,11 @@ static fs::path unpacked(int t) { return converted_dir() / titles[t].id; }
 static bool is_converted(int t) {      // by this version of the converter
     auto word = [](const fs::path&p) { std::ifstream f(p); string w; f >> w; return w; }; static const string stamp = word(converter().replace_extension(".stamp")); string id = titles[t].id;
     return !stamp.empty() && word(converted_dir() / (id + ".made")) == stamp && there(converted_dir() / (id + ".code")) && there(converted_dir() / (id + ".bin")); }
+/// Where the converter found the game when that is deeper inside the copy, as in GOG's Mac app: two lines, the copy and the folder.
+static fs::path from_file(int t) { return converted_dir() / (string(titles[t].id) + ".from"); }
+static fs::path deeper(const fs::path&copy, int t) { std::ifstream f(from_file(t), std::ios::binary); string a, b; return std::getline(f, a) && std::getline(f, b) && !copy.empty() && a == copy.string() ? fs::path(b) : fs::path(); }
 /// The folder to play from when the player's copy is COPY (a folder, or something that has been unpacked). Empty: none.
-static fs::path play_folder(const fs::path&copy, int t) { for (const fs::path&p : {copy, unpacked(t)}) if (!p.empty() && is_dir(p) && check(p, t).empty()) return p; return {}; }
+static fs::path play_folder(const fs::path&copy, int t) { for (const fs::path&p : {copy, deeper(copy, t), unpacked(t)}) if (!p.empty() && is_dir(p) && check(p, t).empty()) return p; return {}; }
 
 struct Launcher {
     enum State { NotBuilt, None, Gone, Unsupported, Found, Ready };      // Found: right, but not converted for this computer yet (the shared version)
@@ -162,16 +172,16 @@ struct Launcher {
     }
     // ---- converting: step() is called again and again until busy() is over
     bool keep = true;      // false: started by another launcher, which owns the settings file
-    double at = 0; string what, heard, came, wrong; int made = 0; bool stopped = false;
+    double at = 0; fs::path source; string what, heard, came, wrong; int made = 0; bool stopped = false;
     bool busy() const { return conv != nullptr; }
     void hear(const char*b, size_t n) {
         heard.append(b, n); for (size_t e; (e = heard.find('\n')) != string::npos; heard.erase(0, e + 1)) { string l = Ini::trim(heard.substr(0, e)); size_t s = l.find(' ', 9);
             if (l.starts_with("progress ") && s != string::npos) { at = atof(l.c_str() + 9); what = l.substr(s + 1); } else if (l.starts_with("folder ")) came = l.substr(7); else if (l.starts_with("error: ")) wrong = l.substr(7) + "."; } }
     void finish(bool ok) {
-        if (ok && !came.empty()) { s.folder[made] = string(came); if (keep) save(); } else if (!stopped) error = string(wrong.empty() ? "The conversion stopped unexpectedly." : wrong); look(); }
+        if (ok && !came.empty() && !(error = no_cd(came, made)).empty()) {} else if (ok && !came.empty()) { std::ofstream(from_file(made), std::ios::binary) << source.string() << "\n" << came << "\n"; s.folder[made] = string(came); if (keep) save(); } else if (!stopped) error = string(wrong.empty() ? "The conversion stopped unexpectedly." : wrong); look(); }
     /// Makes the shown game's program from the player's copy. A copy that doesn't fit never replaces a working one.
     void convert(const fs::path&copy) {
-        if (busy() || game) return; error.clear(); heard.clear(); came.clear(); wrong.clear(); stopped = false; at = 0; what = "Checking your copy"; made = s.title;
+        if (busy() || game) return; error.clear(); heard.clear(); came.clear(); wrong.clear(); stopped = false; at = 0; what = "Checking your copy"; made = s.title; source = copy; if (!inside(copy, titles[made].program).empty() && !(error = no_cd(copy, made)).empty()) return;
         if (!start(copy)) error = string("Couldn\u2019t start the conversion."); }
     SDL_Process*conv = nullptr;
     bool start(const fs::path&copy) {
@@ -385,7 +395,7 @@ static void title_bars() {
     if (!d || !plug) SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "SDL_VIDEO_DRIVER", "x11", true); }
 static void surroundings() { title_bars(); SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "SDL_APP_ID", "screamer", true); }      // (the games inherit the environment)
 static bool open_window() {
-    surroundings(); SDL_SetAppMetadata("Screamer", "1.1", "screamer"); SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
+    surroundings(); SDL_SetAppMetadata("Screamer", "1.1.1", "screamer"); SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
     if (!SDL_Init(SDL_INIT_VIDEO)) { fprintf(stderr, "Screamer: no display (%s)\n", SDL_GetError()); return false; } CHOSEN = SDL_RegisterEvents(1); x11_errors();
     if (!fonts[0].load(own_dir() / "Roboto-Regular.ttf") || !fonts[1].load(own_dir() / "Roboto-Bold.ttf")) { fprintf(stderr, "Screamer: its fonts are missing\n"); return false; }
     SDL_DisplayID d = SDL_GetPrimaryDisplay(); double k = max(1.f, SDL_GetDisplayContentScale(d)); SDL_Rect u; if (SDL_GetDisplayUsableBounds(d, &u) && u.h > 300) k = min(k, min((u.h - 48) / (double)H, u.w / (double)W));     // less on a display too low for the whole window

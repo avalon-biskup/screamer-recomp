@@ -20,6 +20,7 @@ enum ShareTest {
         l.settings.title = .screamer1; l.checkFolder(); precondition(l.files == .none); await snap(host, "1first")
         let bad = out.appendingPathComponent("setup.exe"); try! Data("x".utf8).write(to: bad)
         l.use(bad); precondition(l.progress != nil); await done(l); precondition(l.error!.contains("installer") && !l.canPlay, l.error ?? "?"); await snap(host, "2installer")
+        l.use(out.appendingPathComponent("No CD")); await done(l); precondition(l.settings.title == .screamer1 && l.error!.contains("CD image is missing") && !l.canPlay, l.error ?? "?"); await snap(host, "2nocd")
         // stopped in the middle
         l.use(games.appendingPathComponent("Screamer")); while l.progress != nil && l.progress!.0 < 0.4 { try? await Task.sleep(for: .milliseconds(20)) }
         precondition(l.error == nil && l.progress != nil, l.error ?? ""); await snap(host, "3converting"); l.play(); precondition(!l.running)

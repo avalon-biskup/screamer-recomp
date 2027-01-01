@@ -21,7 +21,7 @@ static int cue(const char*path){
     u8 h[16]; fseeko(bin,16*2352,SEEK_SET); if(fread(h,1,16,bin)==16)dataoff=h[15]==2?24:16; LOG("CD: %s, %d tracks, lead-out %d, data at %d\n",img,ntrk,leadout,dataoff); return 1; }
 void cd_init(void){
     DIR*D=opendir(game_dir); struct dirent*e; char p[1400]; while(D&&(e=readdir(D))){ const char*x=strrchr(e->d_name,'.'); struct stat s; snprintf(p,sizeof p,"%s/%s",game_dir,e->d_name);
-        if(x&&(!strcasecmp(x,".cue")||!strcasecmp(x,".dat")||!strcasecmp(x,".inst"))&&!stat(p,&s)&&s.st_size<8192&&cue(p)){closedir(D);return;} } if(D)closedir(D); WARN("no CD image in %s: no music\n",game_dir); }
+        if(x&&(!strcasecmp(x,".cue")||!strcasecmp(x,".dat")||!strcasecmp(x,".inst"))&&!stat(p,&s)&&s.st_size<8192&&cue(p)){closedir(D);return;} } if(D)closedir(D); WARN("no CD image in %s: the game asks for its CD\n",game_dir); }
 static int filepos(int lba){ int t=track_at(lba); return lba-trk[t].lba+trk[t].file; }
 // --- ISO 9660, read from the image
 int iso_read(u32 lba,u32 off,void*to,u32 n){ u8*d=to; if(!bin)return 0; while(n){ u32 s=lba+off/2048,o=off%2048,k=2048-o; if(k>n)k=n; fseeko(bin,(off_t)s*2352+dataoff+o,SEEK_SET); if(fread(d,1,k,bin)!=k)return 0; d+=k; off+=k; n-=k; } return 1; }

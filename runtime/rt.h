@@ -36,7 +36,7 @@ void call_guest(u32 link);     // run a guest function (link address) to its ret
 void hw_init(void); void hw_tick(u64 now); void raise_irq(int n); int irq_busy(int n); int pic_next(void); void kbd_push(u8 code);
 extern u8 vga_dac[768]; extern int vga_start, vga_mode; int kbd_bios_get(int remove); void kbd_bios_irq(void);
 // dos.c
-struct vec { u16 sel; u32 off; }; extern struct vec pmvec[256]; u32 selbase(u16 s); void dos_init(void); void int21(void); void int31(void); u32 dos_heap_top(void);
+struct vec { u16 sel; u32 off; }; extern struct vec pmvec[256]; u32 selbase(u16 s); void dos_init(void); void installed(void); void int21(void); void int31(void); u32 dos_heap_top(void);
 // video.c
 void vid_init(void); void vid_tick(u64 now); extern int mouse_dx, mouse_dy, mouse_btn, mouse_x, mouse_y; extern const char*script_path;
 int vesa_call(void); extern int vesa_w, vesa_h, vesa_bpp, vesa_pitch; extern u32 vesa_start; void vesa_sync(void);

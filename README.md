@@ -175,7 +175,8 @@ The programs are not signed, so your computer may warn you the first time:
 | **Screamer 2** | **GOG** | The installed game (its folder, or the Mac app), or a zip of it |
 | **Screamer Rally** | The original **CD**, in any language | An image of the CD (`.cue` with its `.bin`, or `.iso`), a zip of it, or the installed game's folder with the image inside |
 
-The launcher checks your copy and refuses other versions, including the versions of Rally made for other graphics cards. Rally always
+Give it the whole game: all three ask for their CD, which GOG puts in the game's folder (`SCREAM.GOG` and `SCREAM.DAT`, or `GAME.GOG` and
+`GAME.DAT`). The launcher checks your copy and refuses other versions, including the versions of Rally made for other graphics cards. Rally always
 needs its CD image, and its music plays only from a `.cue` image: an `.iso` has none.
 
 ### 3. Play

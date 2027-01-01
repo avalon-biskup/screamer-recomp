@@ -83,9 +83,15 @@ final class Launcher: ObservableObject {
         let made = try? String(contentsOf: converted.appendingPathComponent(title.rawValue + ".made"), encoding: .utf8)
         return made?.hasPrefix(stamp + " ") == true && ["code", "bin"].allSatisfy { FileManager.default.fileExists(atPath: converted.appendingPathComponent(title.rawValue + "." + $0).path) }
     }
+    /// Where the converter found the game when that is deeper inside the copy, as in GOG's Mac app: two lines, the copy and the folder.
+    nonisolated static func note(_ title: Title) -> URL { converted.appendingPathComponent(title.rawValue + ".from") }
+    nonisolated static func deeper(_ copy: String?, _ title: Title) -> String? {
+        let lines = ((try? String(contentsOf: note(title), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+        return lines.count == 2 && lines[0] == copy.map { URL(fileURLWithPath: $0).path } ? lines[1] : nil
+    }
     /// The folder to play from when the player's copy is `copy` (a folder, or something the converter has unpacked).
     nonisolated static func playFolder(_ copy: String?, _ title: Title) -> String? {
-        [copy, converted.appendingPathComponent(title.rawValue).path].compactMap { $0 }
+        [copy, deeper(copy, title), converted.appendingPathComponent(title.rawValue).path].compactMap { $0 }
             .first { if case .ready = check(URL(fileURLWithPath: $0, isDirectory: true), title) { return true } else { return false } }
     }
     var saves: URL { Self.support.appendingPathComponent(settings.title.name) }
@@ -189,7 +195,26 @@ final class Launcher: ObservableObject {
         guard find("GFX", in: folder) != nil, find("DATA", in: folder) != nil else {
             return .unsupported("“\(folder.lastPathComponent)” is incomplete: its GFX or DATA folder is missing.")
         }
+        if let why = noCD(folder, title) { return .unsupported(why) }
         return .ready(folder)
+    }
+
+    /// Screamer and Screamer 2 ask for their CD, as Rally does (which the converter sees to): is there an image the game's program will find (runtime/cd.c)?
+    /// Nil when there is one, else what to tell the player.
+    nonisolated static func noCD(_ folder: URL, _ title: Title) -> String? {
+        guard title != .rally else { return nil }
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
+            let sheet = folder.appendingPathComponent(name)
+            guard ["cue", "dat", "inst"].contains(sheet.pathExtension.lowercased()), let size = try? sheet.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 8192,
+                  let data = try? Data(contentsOf: sheet) else { continue }
+            let text = String(decoding: data, as: UTF8.self)
+            guard let file = text.range(of: "FILE"), let open = text.range(of: "\"", range: file.upperBound..<text.endIndex),
+                  let close = text.range(of: "\"", range: open.upperBound..<text.endIndex), text.range(of: "TRACK", range: close.upperBound..<text.endIndex) != nil else { continue }
+            let image = text[open.upperBound..<close.lowerBound].split(separator: "\\").last.map(String.init) ?? ""
+            if !image.isEmpty, find(image, in: folder) != nil { return nil }
+        }
+        return "“\(folder.lastPathComponent)” is incomplete: its CD image is missing, and the game asks for its CD. "
+            + "Choose the whole installed GOG game, with \(title == .screamer1 ? "SCREAM.GOG and SCREAM.DAT" : "GAME.GOG and GAME.DAT")."
     }
 
     func showSaves() {
@@ -232,6 +257,7 @@ final class Launcher: ObservableObject {
     func convert(_ copy: URL) {
         guard Self.isShared, converting == nil, !running else { return }
         let title = settings.title, process = converterProcess(copy), output = Pipe(), errors = Pipe()
+        if Self.find(title.program, in: copy) != nil, let why = Self.noCD(copy, title) { error = why; return }
         process.standardOutput = output
         process.standardError = errors
         (error, progress, converting) = (nil, (0, "Checking your copy"), process)
@@ -256,7 +282,8 @@ final class Launcher: ObservableObject {
             let ok = process.terminationReason == .exit && process.terminationStatus == 0
             await MainActor.run { [folder] in
                 (self.progress, self.converting) = (nil, nil)
-                if ok, let folder { self.settings.folders[title] = folder; self.saveSettings() }
+                if ok, let folder, let why = Self.noCD(URL(fileURLWithPath: folder), title) { self.error = why }
+                else if ok, let folder { self.settings.folders[title] = folder; self.saveSettings() }
                 else if process.terminationReason == .exit {
                     self.error = why.range(of: "error: ").map { String(why[$0.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines) + "." } ?? "The conversion stopped unexpectedly."
                 }
@@ -269,11 +296,23 @@ final class Launcher: ObservableObject {
 
     /// Without a window: another launcher asks for the game. Nil when it worked, else the reason.
     func convertNow(_ copy: URL) -> String? {
-        let process = converterProcess(copy), errors = Pipe()
-        process.standardError = errors          // its progress lines go to the caller
+        if Self.find(settings.title.program, in: copy) != nil, let why = Self.noCD(copy, settings.title) { return why }
+        let process = converterProcess(copy), output = Pipe(), errors = Pipe()
+        process.standardOutput = output
+        process.standardError = errors
         guard (try? process.run()) != nil else { return "Couldn’t start the conversion." }
+        var heard = Data(), folder: String?
+        while case let more = output.fileHandleForReading.availableData, !more.isEmpty {        // its progress lines go to the caller
+            FileHandle.standardOutput.write(more)
+            heard.append(more)
+        }
+        for line in String(decoding: heard, as: UTF8.self).split(separator: "\n") where line.hasPrefix("folder ") { folder = String(line.dropFirst(7)) }
         let why = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
+        if process.terminationStatus == 0, let folder {
+            if let why = Self.noCD(URL(fileURLWithPath: folder), settings.title) { return why }
+            try? "\(copy.path)\n\(folder)\n".write(to: Self.note(settings.title), atomically: true, encoding: .utf8)
+        }
         return process.terminationStatus == 0 ? nil : why.replacingOccurrences(of: "error: ", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

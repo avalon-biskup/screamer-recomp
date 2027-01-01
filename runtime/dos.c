@@ -49,6 +49,17 @@ static void gamep(const char*n,char*o){ snprintf(o,1700,"%s%s",game_dir,n); if(!
         if(D){ while((x=readdir(D)))if(strlen(x->d_name)==l&&!strncasecmp(x->d_name,p,l)){ size_t k=strlen(cur); snprintf(cur+k,sizeof cur-k,"/%s",x->d_name); ok=1; break; } closedir(D); } if(!ok)return; p+=l; }
     snprintf(o,1700,"%s",cur); }
 static void mkparents(char*p){ for(char*q=p+strlen(save_dir)+1;*q;q++) if(*q=='/'){*q=0;mkdir(p,0755);*q='/';} }
+// What the games' installers wrote on a PC, in the save folder: a copy made another way can lack these files. SCREAMER.CFG names the
+// folder and the drives, which are always the same here, so the copy's own is never used ("Files damaged. Re-install Screamer.").
+static void put(const char*n,const void*d,size_t k){ char p[1700]; savep(n,p); mkparents(p); FILE*f=fopen(p,"wb"); if(!f||fwrite(d,1,k,f)!=k)WARN("cannot write %s\n",p); if(f)fclose(f); }
+static int lacks(const char*n){ char p[1700]; savep(n,p); if(!access(p,R_OK))return 0; gamep(n,p); return access(p,R_OK)!=0; }
+void installed(void){
+    int one=!strcmp(game_name,"screamer1"),rally=!strcmp(game_name,"rally"); const char*w=one?"C:\tD:\tC:\tc":rally?"C:\\SR\tD:\tC:\\SR\tc":"C:\\\tD:\tC:\\\tc"; put("/SCREAMER.CFG",w,strlen(w));
+    if(lacks("/CONFIG/SETUP.CFG")){ // the sound card's driver and numbers, then the modem's
+        u32 v[40]={0}; u32*q=v; if(!one){ *q++=9; *q++=0xa401eb; } q[0]=0xe016; q[1]=0x12; q[2]=0x220; q[3]=one||rally?5:7; q[4]=1;
+        if(one){ v[8]=0x388; v[16]=9; v[33]=v[35]=1; } else { v[15]=9600; v[16]=1; v[19]=9; v[38]=v[39]=1; if(rally){ v[7]=0x225; v[17]=8; v[36]=1; } }
+        WARN("no CONFIG/SETUP.CFG in the game's folder: standard settings used\n"); put("/CONFIG/SETUP.CFG",v,one?144:160); }
+    if(lacks("/CONFIG/CONTROLS.CFG")){ char g[1700],b[4096]; gamep("/CONFIG/DEFCTRL.CFG",g); FILE*f=fopen(g,"rb"); size_t k=f?fread(b,1,sizeof b,f):0; if(f)fclose(f); if(k)put("/CONFIG/CONTROLS.CFG",b,k); } }
 static void ok(void){ c.cf=0; } static void err(int e){ c.cf=1; W16(EAX,e); }
 static int isfile(int fd){ struct stat s; return fd>=0&&!fstat(fd,&s)&&!S_ISDIR(s.st_mode); }
 static int alloc(void){ for(int h=5;h<64;h++)if(!fl[h].used)return h; return -1; }

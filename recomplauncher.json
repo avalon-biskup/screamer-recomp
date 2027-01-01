@@ -363,7 +363,7 @@
     }
   ],
   "exit_codes": {
-    "20": "Your copy is missing or is another version. Choose it again on the game's page: Screamer and Screamer 2 need the GOG release, Rally the original CD's 3dfx version."
+    "20": "Your copy is missing, incomplete or another version. Choose it again on the game's page: Screamer and Screamer 2 need the whole installed GOG release, Rally the original CD's 3dfx version."
   },
   "system": {
     "windows": {

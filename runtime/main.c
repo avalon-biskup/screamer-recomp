@@ -166,7 +166,7 @@ int main(int ac,char**av){ log_t0=now_ns(); if(ac==2&&!strcmp(av[1],"--pads"))re
         else if(!strcmp(a,"--game")){ if(!real_path(v,game_dir)){perror(v);return 1;} i++; } else if(!strcmp(a,"--save")){ snprintf(save_dir,sizeof save_dir,"%s",v); i++; } else if(!strcmp(a,"--image")){ snprintf(image,sizeof image,"%s",v); i++; }
         else if(!strcmp(a,"--aspect")){ double w,h; if(!strcmp(v,"screen")){ opt_aspect=0; opt_wide=1; i++; continue; } if(sscanf(v,"%lf:%lf",&w,&h)!=2||h<=0||w/h<1.2||w/h>4)usage(); opt_aspect=w/h; opt_wide=w/h>1.34; i++; } else if(!strcmp(a,"--fps")){ opt_fps60=atoi(v)>=60; i++; } else if(!strcmp(a,"--window")){ if(sscanf(v,"%dx%d",&opt_w,&opt_h)!=2||opt_w<320||opt_h<200)usage(); i++; } else if(!strcmp(a,"--log")){ if(!open_log(v))return 1; i++; } else if(!strcmp(a,"--pad")){ pad_map(v); i++; } else if(!strcmp(a,"--controller")){ pad_only(v); i++; } else if(!strcmp(a,"--script")){ script_path=v; i++; } else usage(); }
     if(!game_dir[0])usage(); if(!save_dir[0])snprintf(save_dir,sizeof save_dir,"%s/save",exe);
-    for(char*q=save_dir+1;*q;q++)if(*q=='/'){*q=0;mkdir(save_dir,0755);*q='/';} mkdir(save_dir,0755);
+    for(char*q=save_dir+1;*q;q++)if(*q=='/'){*q=0;mkdir(save_dir,0755);*q='/';} mkdir(save_dir,0755); installed();
     if(!start_up(getenv("SCR_ALARM")?atoi(getenv("SCR_ALARM")):0)){ WARN("cannot reserve guest memory\n"); return 1; }
     vid_init(); snd_init(); cd_init(); run(image); quit_game(0); }
 u32 dbg_reg(int i){ return c.r[i]; }

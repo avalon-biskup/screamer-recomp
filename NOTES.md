@@ -111,6 +111,10 @@ Follows docs/ADD-SUPPORT.md of github.com/elripalda/RecompLauncher. The file is 
   on Linux as scr_NAME, because a program's plain names would take the place of equal ones in SDL and the graphics driver.
 * `convert/import.cpp`: folder, Mac app, .cue/.bin (also one file per track), .iso, zip of any. From Rally's CD it puts the installed folder together; what the
   installer would write (SCREAMER.CFG, SETUP.CFG) it writes itself. The game asks for its CD, so an image is needed; an .iso has no music.
+* The same files for a copy of any game that lacks them, or that names other folders in SCREAMER.CFG: `installed()` in `runtime/dos.c` writes them to the save folder at every start.
+  Without it Screamer 2 stops with "Files damaged. Re-install Screamer." (no SCREAMER.CFG; reported by a player of 1.1), "Run SETUP before." (no SETUP.CFG), or nothing at all (other folders).
+* All three games stop at "insert disk" without their CD image. For Rally the converter refuses such a copy, for the other two the launchers do (`no_cd`, `noCD`), also when the game was set up before.
+* A copy can hold the game in a folder inside it (GOG's Mac app): `GAME.from` in Converted remembers where, for starts by another launcher that names the copy again.
 * The launchers know that they are the shared version by the converter beside them. `--prepare --GAME=COPY` is the set-up step for RecompLauncher.
 * Its pictures are drawn by `tools/make_icon.swift`; those in art/ come from the games. `tools/share_check.py` makes sure that nothing from the games is packed.
 * Tests: `tests/convert_test.sh DIR`, `tests/share_test.sh mac|win|linux FILE DIR`. All pass for the three finished files (2026-12-30); Linux on 22.04 and 26.04.

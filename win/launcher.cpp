@@ -117,12 +117,19 @@ static wstring sha256(const fs::path&p) {
 }
 static wstring last(const fs::path&p) { wstring n = p.filename().wstring(); return n.empty() ? p.wstring() : n; }
 static wstring quoted(const fs::path&p) { return L"\u201c" + last(p) + L"\u201d"; }
+/// Screamer and Screamer 2 ask for their CD, as Rally does (which the converter sees to): is there an image the game's program will find (runtime/cd.c)?
+static bool has_cd(const fs::path&f) {
+    std::error_code e; for (auto i = fs::directory_iterator(f, fs::directory_options::skip_permission_denied, e); !e && i != fs::directory_iterator(); i.increment(e)) { std::error_code b; const fs::path&p = i->path(); wstring x = p.extension().wstring(); if ((_wcsicmp(x.c_str(), L".cue") && _wcsicmp(x.c_str(), L".dat") && _wcsicmp(x.c_str(), L".inst")) || !fs::is_regular_file(p, b) || fs::file_size(p, b) >= 8192) continue;
+        std::ifstream o(p, std::ios::binary); string s((std::istreambuf_iterator<char>(o)), {}); size_t a = s.find("FILE"), q = a == string::npos ? a : s.find('"', a), z = q == string::npos ? q : s.find('"', q + 1); if (z == string::npos || s.find("TRACK", z) == string::npos) continue;
+        string n = s.substr(q + 1, z - q - 1); n = n.substr(n.find_last_of('\\') + 1); if (!n.empty() && there(f / wide(n))) return true; }
+    return false; }
+static wstring no_cd(const fs::path&f, int t) { return t > 1 || has_cd(f) ? L"" : quoted(f) + L" is incomplete: its CD image is missing, and the game asks for its CD. Choose the whole installed GOG game, with " + (t ? L"GAME.GOG and GAME.DAT." : L"SCREAM.GOG and SCREAM.DAT."); }
 /// Empty: this is the game. Otherwise why not.
 static wstring check(const fs::path&f, int t) {
     const Title&g = titles[t]; if (!there(f / g.program)) return quoted(f) + L" is incomplete: " + g.program + L" is missing.";
     if (sha256(f / g.program) != g.sha) return quoted(f) + L" is another version of " + g.name + L" (" + g.program + L" differs). This launcher only runs the version it was built from.";
     if (!is_dir(f / L"GFX") || !is_dir(f / L"DATA")) return quoted(f) + L" is incomplete: its GFX or DATA folder is missing.";
-    return L"";
+    return no_cd(f, t);
 }
 static fs::path program(int t) { return own_dir() / L"program" / (wide(titles[t].id) + L".exe"); }
 
@@ -135,8 +142,11 @@ static fs::path unpacked(int t) { return converted_dir() / titles[t].id; }
 static bool is_converted(int t) {      // by this version of the converter
     auto word = [](const fs::path&p) { std::ifstream f(p); string w; f >> w; return w; }; static const string stamp = word(converter().replace_extension(".stamp")); string id = titles[t].id;
     return !stamp.empty() && word(converted_dir() / (id + ".made")) == stamp && there(converted_dir() / (id + ".code")) && there(converted_dir() / (id + ".bin")); }
+/// Where the converter found the game when that is deeper inside the copy, as in GOG's Mac app: two lines, the copy and the folder.
+static fs::path from_file(int t) { return converted_dir() / (string(titles[t].id) + ".from"); }
+static fs::path deeper(const fs::path&copy, int t) { std::ifstream f(from_file(t), std::ios::binary); string a, b; return std::getline(f, a) && std::getline(f, b) && !copy.empty() && a == utf8(copy.wstring()) ? fs::path(wide(b)) : fs::path(); }
 /// The folder to play from when the player's copy is COPY (a folder, or something that has been unpacked). Empty: none.
-static fs::path play_folder(const fs::path&copy, int t) { for (const fs::path&p : {copy, unpacked(t)}) if (!p.empty() && is_dir(p) && check(p, t).empty()) return p; return {}; }
+static fs::path play_folder(const fs::path&copy, int t) { for (const fs::path&p : {copy, deeper(copy, t), unpacked(t)}) if (!p.empty() && is_dir(p) && check(p, t).empty()) return p; return {}; }
 
 struct Launcher {
     enum State { NotBuilt, None, Gone, Unsupported, Found, Ready };      // Found: right, but not converted for this computer yet (the shared version)
@@ -154,16 +164,16 @@ struct Launcher {
     }
     // ---- converting: step() is called again and again until busy() is over
     bool keep = true;      // false: started by another launcher, which owns the settings file
-    double at = 0; string what, heard, came, wrong; int made = 0; bool stopped = false;
+    double at = 0; fs::path source; string what, heard, came, wrong; int made = 0; bool stopped = false;
     bool busy() const { return conv != nullptr; }
     void hear(const char*b, size_t n) {
         heard.append(b, n); for (size_t e; (e = heard.find('\n')) != string::npos; heard.erase(0, e + 1)) { string l = Ini::trim(heard.substr(0, e)); size_t s = l.find(' ', 9);
             if (l.starts_with("progress ") && s != string::npos) { at = atof(l.c_str() + 9); what = l.substr(s + 1); } else if (l.starts_with("folder ")) came = l.substr(7); else if (l.starts_with("error: ")) wrong = l.substr(7) + "."; } }
     void finish(bool ok) {
-        if (ok && !came.empty()) { s.folder[made] = wide(came); if (keep) save(); } else if (!stopped) error = wide(wrong.empty() ? "The conversion stopped unexpectedly." : wrong); look(); }
+        if (ok && !came.empty() && !(error = no_cd(wide(came), made)).empty()) {} else if (ok && !came.empty()) { std::ofstream(from_file(made), std::ios::binary) << utf8(source.wstring()) << "\n" << came << "\n"; s.folder[made] = wide(came); if (keep) save(); } else if (!stopped) error = wide(wrong.empty() ? "The conversion stopped unexpectedly." : wrong); look(); }
     /// Makes the shown game's program from the player's copy. A copy that doesn't fit never replaces a working one.
     void convert(const fs::path&copy) {
-        if (busy() || game) return; error.clear(); heard.clear(); came.clear(); wrong.clear(); stopped = false; at = 0; what = "Checking your copy"; made = s.title;
+        if (busy() || game) return; error.clear(); heard.clear(); came.clear(); wrong.clear(); stopped = false; at = 0; what = "Checking your copy"; made = s.title; source = copy; if (there(copy / titles[made].program) && !(error = no_cd(copy, made)).empty()) return;
         if (!start(copy)) error = wide("Couldn\u2019t start the conversion."); }
     HANDLE conv = nullptr, conv_out = nullptr;
     bool start(const fs::path&copy) {

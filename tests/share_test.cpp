@@ -36,6 +36,7 @@ static int run(const fs::path&out, const fs::path&games) {
     ));
     press(TITLE + 2); CHECK(L->state == Launcher::None && !on(PLAY)); snap("0rally"); press(TITLE); CHECK(L->state == Launcher::None && !on(PLAY)); snap("1first");
     fs::path bad = out / "setup.exe"; std::ofstream(bad) << "x"; L->use(bad); CHECK(L->busy()); wait_done(); CHECK(U8(L->error).find("installer") != string::npos && !playable()); snap("2installer");
+    L->use(out / "No CD"); wait_done(); CHECK(U8(L->error).find("CD image is missing") != string::npos && !playable()); snap("2nocd");
     // stopped in the middle
     L->use(games / "Screamer"); refresh(); while (L->busy() && L->at < 0.4) { pump(); nap(20); } CHECK(L->busy() && L->error.empty() && !on(PLAY) && !on(SAVES)); snap("3converting"); CHECK(!L->play()); press(FOLDER); wait_done(); CHECK(!playable() && L->error.empty() && L->s.folder[0].empty()); printf("cancelled\n"); fflush(stdout);
     // each game, from what a player may have
