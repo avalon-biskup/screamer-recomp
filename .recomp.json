@@ -1,0 +1,39 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Screamer",
+  "wikidata": "Q2092850",
+  "system": "PC (DOS)",
+  "type": "recomp",
+  "original": {
+    "revision": "GOG release",
+    "files": [
+      {
+        "name": "STARTH.EXE",
+        "sha1": "84bb0ce2f1ee38eb03d324da742068cb311e184d",
+        "crc32": "eb8947e1",
+        "size": 1034923
+      }
+    ]
+  },
+  "project": "Screamer Recomp",
+  "status": "released",
+  "targets": [
+    "Windows",
+    "Linux",
+    "macOS"
+  ],
+  "approach": "Static recompilation to C on the player's computer, with a native runtime (Metal, Direct3D 11, OpenGL)",
+  "maintainers": [
+    {
+      "name": "avalon-biskup",
+      "link": "https://github.com/avalon-biskup"
+    }
+  ],
+  "launchers": [
+    {
+      "path": "recomplauncher.json",
+      "format": "RecompLauncher"
+    }
+  ],
+  "notes": "Needs the installed GOG game: its folder or a zip of it. Widescreen and 60 fps races, in its own 400-line picture."
+}

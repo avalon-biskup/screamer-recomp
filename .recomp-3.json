@@ -1,0 +1,39 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Screamer Rally",
+  "wikidata": "Q3953051",
+  "system": "PC (DOS)",
+  "type": "recomp",
+  "original": {
+    "revision": "Original CD, 3dfx version",
+    "files": [
+      {
+        "name": "STRT3FX.EXE",
+        "sha1": "1ee148eecff61171966051144743297458b03f75",
+        "crc32": "1315ee0a",
+        "size": 1044502
+      }
+    ]
+  },
+  "project": "Screamer Recomp",
+  "status": "released",
+  "targets": [
+    "Windows",
+    "Linux",
+    "macOS"
+  ],
+  "approach": "Static recompilation to C on the player's computer, with a native runtime (Metal, Direct3D 11, OpenGL)",
+  "maintainers": [
+    {
+      "name": "avalon-biskup",
+      "link": "https://github.com/avalon-biskup"
+    }
+  ],
+  "launchers": [
+    {
+      "path": "recomplauncher.json",
+      "format": "RecompLauncher"
+    }
+  ],
+  "notes": "Needs an image of the original CD, in any language (.cue with its .bin, or .iso without music). Runs the 3dfx version at 1440 lines, with widescreen and 60 fps races. Tested with the French CD."
+}

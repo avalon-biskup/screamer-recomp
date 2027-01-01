@@ -1,0 +1,39 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Screamer 2",
+  "wikidata": "Q3953050",
+  "system": "PC (DOS)",
+  "type": "recomp",
+  "original": {
+    "revision": "GOG release",
+    "files": [
+      {
+        "name": "S2_3DFX.EXE",
+        "sha1": "18fb6c1fade050ddb815e16e5862ebc888cb75ce",
+        "crc32": "2f963d57",
+        "size": 1055262
+      }
+    ]
+  },
+  "project": "Screamer Recomp",
+  "status": "released",
+  "targets": [
+    "Windows",
+    "Linux",
+    "macOS"
+  ],
+  "approach": "Static recompilation to C on the player's computer, with a native runtime (Metal, Direct3D 11, OpenGL)",
+  "maintainers": [
+    {
+      "name": "avalon-biskup",
+      "link": "https://github.com/avalon-biskup"
+    }
+  ],
+  "launchers": [
+    {
+      "path": "recomplauncher.json",
+      "format": "RecompLauncher"
+    }
+  ],
+  "notes": "Needs the installed GOG game: its folder or a zip of it. Runs the 3dfx version at 1440 lines, with widescreen and 60 fps races. Split screen is not tested."
+}
