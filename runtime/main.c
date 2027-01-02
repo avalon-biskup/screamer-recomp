@@ -156,9 +156,14 @@ static int start_up(int al){
 #endif
 // The log of this run; those of the last KEPT runs stay beside it: game-1.log is the newest of them.
 #define KEPT 5
+#ifdef _WIN32
+#define LINES _IONBF      // its C library has no buffering by lines
+#else
+#define LINES _IOLBF
+#endif
 static int open_log(const char*f){ char a[1200],b[1200]; const char*dot=strrchr(f,'.'); int n=dot&&!strchr(dot,'/')&&!strchr(dot,'\\')?(int)(dot-f):(int)strlen(f);
     for(int i=KEPT;i>0;i--){ snprintf(b,sizeof b,"%.*s-%d%s",n,f,i,f+n); if(i>1)snprintf(a,sizeof a,"%.*s-%d%s",n,f,i-1,f+n); else snprintf(a,sizeof a,"%s",f); if(!access(a,R_OK)){ remove(b); rename(a,b); } }
-    if(!freopen(f,"w",stderr))return 0; setvbuf(stderr,0,_IOLBF,0); time_t t=time(0); struct tm*l=localtime(&t); if(l&&strftime(a,sizeof a,"%Y-%m-%d %H:%M:%S",l))WARN("%s, started %s\n",game_name,a); return 1; }
+    if(!freopen(f,"w",stderr))return 0; setvbuf(stderr,0,LINES,0); time_t t=time(0); struct tm*l=localtime(&t); if(l&&strftime(a,sizeof a,"%Y-%m-%d %H:%M:%S",l))WARN("%s, started %s\n",game_name,a); return 1; }
 static void usage(void){ WARN("usage: %s --game DIR [--save DIR] [--image FILE] [--aspect W:H|screen] [--window WxH] [--log FILE] [--fps 60|original] [--upscale] [--pad ACTION=BUTTON,...] [--controller ID] [--fullscreen] [--mute] [--script FILE] [-v]\n       %s --pads\n",game_name,game_name); exit(1); }
 int main(int ac,char**av){ log_t0=now_ns(); if(ac==2&&!strcmp(av[1],"--pads"))return pad_list(); static char exe[1024],image[1100]; own_path(exe,sizeof exe); char*sl=strrchr(exe,'/'); if(sl)*sl=0; snprintf(image,sizeof image,"%s/%s.bin",exe,game_name); if(access(image,R_OK))snprintf(image,sizeof image,"%s/../Resources/%s.bin",exe,game_name);
     for(int i=1;i<ac;i++){ const char*a=av[i],*v=i+1<ac?av[i+1]:0;

@@ -70,11 +70,13 @@ static void*surface_of(SDL_Window*w){ return w; }
 #define SURFACE SDL_WINDOW_METAL
 static void*surface_of(SDL_Window*w){ SDL_MetalView v=SDL_Metal_CreateView(w); return v?SDL_Metal_GetLayer(v):0; }
 #endif
+// The display's rate, which the frames in between keep step with: again when the window comes to another display, or that changes its mode
+static void beat(void){ const SDL_DisplayMode*m=win?SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win)):0; gpu_refresh(m&&m->refresh_rate>20?1./m->refresh_rate:0); }
 void vid_init(void){
     if(script_path)SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"1");       // tests: a made-up controller, whatever has the keyboard
     SDL_SetMainReady(); if(!SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_GAMEPAD)){WARN("SDL: %s\n",SDL_GetError());exit(1);}
     void*surface=0; const char*drv=SDL_GetCurrentVideoDriver();
-    if(drv&&strcmp(drv,"dummy")){ if(opt_aspect==0){ const SDL_DisplayMode*m=SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay()); opt_aspect=m&&m->h?(double)m->w/m->h:16/9.; if(opt_aspect>32/9.)opt_aspect=32/9.; opt_wide=opt_aspect>1.34; } int h=opt_h?opt_h:720,w=opt_w?opt_w:(int)(h*(opt_wide?opt_aspect:4/3.)); win=SDL_CreateWindow(game_title,w,h,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY|SURFACE|(opt_fullscreen?SDL_WINDOW_FULLSCREEN:0)); if(!win||!(surface=surface_of(win))){WARN("SDL: %s\n",SDL_GetError());exit(1);} { const SDL_DisplayMode*dm=SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win)); if(dm&&dm->refresh_rate>20)gpu_refresh(1./dm->refresh_rate); } SDL_HideCursor(); }
+    if(drv&&strcmp(drv,"dummy")){ if(opt_aspect==0){ const SDL_DisplayMode*m=SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay()); opt_aspect=m&&m->h?(double)m->w/m->h:16/9.; if(opt_aspect>32/9.)opt_aspect=32/9.; opt_wide=opt_aspect>1.34; } int h=opt_h?opt_h:720,w=opt_w?opt_w:(int)(h*(opt_wide?opt_aspect:4/3.)); win=SDL_CreateWindow(game_title,w,h,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY|SURFACE|(opt_fullscreen?SDL_WINDOW_FULLSCREEN:0)); if(!win||!(surface=surface_of(win))){WARN("SDL: %s\n",SDL_GetError());exit(1);} beat(); SDL_HideCursor(); }
 #ifdef __linux__
     x11_errors(); if(win){ char p[1200]; snprintf(p,sizeof p,"%sicon.png",SDL_GetBasePath()?SDL_GetBasePath():""); SDL_Surface*i=SDL_LoadSurface(p); if(i){ SDL_SetWindowIcon(win,i); SDL_DestroySurface(i); } }
 #endif
@@ -104,12 +106,14 @@ void vid_tick(u64 t){
     static u64 next; if(t<next)return; next=t+4000000ull; run_script(t);
     SDL_Event e; while(SDL_PollEvent(&e)) switch(e.type){
         case SDL_EVENT_QUIT: case SDL_EVENT_WINDOW_CLOSE_REQUESTED: quit_game(0);
+        case SDL_EVENT_WINDOW_DISPLAY_CHANGED: case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED: beat(); break;
 #ifdef _WIN32
         case SDL_EVENT_WINDOW_FOCUS_GAINED: win_keys(1); break; case SDL_EVENT_WINDOW_FOCUS_LOST: win_keys(0); break;
 #endif
         case SDL_EVENT_KEY_DOWN: if(e.key.scancode==SDL_SCANCODE_RETURN&&(e.key.mod&(SDL_KMOD_ALT|SDL_KMOD_GUI))){ if(!e.key.repeat)SDL_SetWindowFullscreen(win,!(SDL_GetWindowFlags(win)&SDL_WINDOW_FULLSCREEN)); break; } if(!e.key.repeat&&!(e.key.mod&SDL_KMOD_GUI))key(e.key.scancode,1); break;
         case SDL_EVENT_KEY_UP: key(e.key.scancode,0); break;
-        case SDL_EVENT_MOUSE_MOTION: mouse_dx+=(int)e.motion.xrel;mouse_dy+=(int)e.motion.yrel; mouse_x+=(int)e.motion.xrel; mouse_y+=(int)e.motion.yrel; mouse_x=mouse_x<0?0:mouse_x>639?639:mouse_x; mouse_y=mouse_y<0?0:mouse_y>479?479:mouse_y; break;
+        case SDL_EVENT_MOUSE_MOTION: { static float fx,fy; fx+=e.motion.xrel; fy+=e.motion.yrel; int x=(int)fx,y=(int)fy; fx-=(float)x; fy-=(float)y; mouse_dx+=x; mouse_dy+=y; mouse_x+=x; mouse_y+=y; } // slow moves come in parts of a pixel
+            mouse_x=mouse_x<0?0:mouse_x>639?639:mouse_x; mouse_y=mouse_y<0?0:mouse_y>479?479:mouse_y; break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN: mouse_btn|=e.button.button==1?1:2; break; case SDL_EVENT_MOUSE_BUTTON_UP: mouse_btn&=~(e.button.button==1?1:2); break; }
     pad_tick();
     if(!vid_native&&t-presented>=(u64)vid_idle*1000000)vid_present();

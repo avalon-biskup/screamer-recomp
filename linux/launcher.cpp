@@ -395,7 +395,7 @@ static void title_bars() {
     if (!d || !plug) SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "SDL_VIDEO_DRIVER", "x11", true); }
 static void surroundings() { title_bars(); SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "SDL_APP_ID", "screamer", true); }      // (the games inherit the environment)
 static bool open_window() {
-    surroundings(); SDL_SetAppMetadata("Screamer", "1.1.1", "screamer"); SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
+    surroundings(); SDL_SetAppMetadata("Screamer", "1.1.2", "screamer"); SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
     if (!SDL_Init(SDL_INIT_VIDEO)) { fprintf(stderr, "Screamer: no display (%s)\n", SDL_GetError()); return false; } CHOSEN = SDL_RegisterEvents(1); x11_errors();
     if (!fonts[0].load(own_dir() / "Roboto-Regular.ttf") || !fonts[1].load(own_dir() / "Roboto-Bold.ttf")) { fprintf(stderr, "Screamer: its fonts are missing\n"); return false; }
     SDL_DisplayID d = SDL_GetPrimaryDisplay(); double k = max(1.f, SDL_GetDisplayContentScale(d)); SDL_Rect u; if (SDL_GetDisplayUsableBounds(d, &u) && u.h > 300) k = min(k, min((u.h - 48) / (double)H, u.w / (double)W));     // less on a display too low for the whole window

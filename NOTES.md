@@ -130,6 +130,13 @@ Screamer 5.9 -> 2.7 ms, Screamer 2 1.35 -> 1.0, Rally 2.1 -> 1.4; processor 100%
 * Memory is copied once per step and put back after each frame. Pictures the 3dfx games write to the frame buffer become one texture each.
 * Tried, no use: -O3, -mcpu, copying memory on several cores (0.3 ms less, more processor time in all).
 
+## Audit of 2027-01-01
+* Sound (`steer` in `sound.c`): the card's clock is not the computer's, so the speed follows what is queued. Checked with a pretend card with an exact clock, 0.2% off. SDL's own dummy
+  driver is of no use for that: it sleeps whole milliseconds, so SDL_AUDIO_DUMMY_TIMESCALE does nothing near 1.
+* Looked at, nothing to gain or to fix: menus (10 to 20% of a core), the search in `texture()` (hardly in a profile), textures first used with another mipmap or clamp mode (none in 1.2
+  million look-ups), 65,000 damaged zips and CD images given to `convert/import.cpp` (always refused, never a crash; none held a real game).
+* NOT checked: a window moved between real displays with different rates (`beat` in `video.c`), the keyboard settings after a real graphics driver reset (`keys_back` in `win.c`).
+
 ## Controllers (`runtime/pad.c`)
 The input routine (3a2e0 Rally, 3a0a0 Screamer 2, 24da0 Screamer) turns key assignments (6 x 1c: bound, axis?, kind, device, axis,
 direction, key) into six values behind them (+a8, 0..3ff: accelerate, brake, left, right, gear up, gear down). `pad_out` adds the controller's when a

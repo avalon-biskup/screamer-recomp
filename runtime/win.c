@@ -20,7 +20,8 @@ static int open_page(void*p,size_t n){ return VirtualAlloc(p,n,MEM_COMMIT,PAGE_R
 static LONG WINAPI fault(EXCEPTION_POINTERS*e){ EXCEPTION_RECORD*r=e->ExceptionRecord; if(r->ExceptionCode==EXCEPTION_ACCESS_VIOLATION&&r->NumberParameters>1&&stray(r->ExceptionInformation[1]-(u64)M,open_page))return EXCEPTION_CONTINUE_EXECUTION; char t[160]; snprintf(t,sizeof t,"exception %lx at program offset %llx, guest address %llx",r->ExceptionCode,(unsigned long long)((char*)r->ExceptionAddress-(char*)GetModuleHandleA(0)),
     r->NumberParameters>1?(unsigned long long)(r->ExceptionInformation[1]-(u64)M):0ull); crash(t); }
 static DWORD WINAPI watchdog(void*s){ Sleep((DWORD)(size_t)s*1000); crash("alarm"); }
-void win_setup(int alarm_s){ SetUnhandledExceptionFilter(fault); timeBeginPeriod(1); SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_HIGHEST); if(alarm_s)CloseHandle(CreateThread(0,0,watchdog,(void*)(size_t)alarm_s,0,0)); }
+static void keys_back(void){ win_keys(0); }     // also when the graphics driver ends the game
+void win_setup(int alarm_s){ atexit(keys_back); SetUnhandledExceptionFilter(fault); timeBeginPeriod(1); SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_HIGHEST); if(alarm_s)CloseHandle(CreateThread(0,0,watchdog,(void*)(size_t)alarm_s,0,0)); }
 // Shift changes gears: five times in a row must not bring up Windows' "Sticky Keys" question. Only while the game has the keyboard.
 void win_keys(int game){
     static STICKYKEYS s={sizeof s,0}; static FILTERKEYS f={sizeof f,0,0,0,0,0}; static int off;

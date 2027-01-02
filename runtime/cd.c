@@ -13,7 +13,7 @@ static int cue(const char*path){
     FILE*f=fopen(path,"r"); if(!f)return 0; char l[600],ty[32],img[1200]=""; int n,mm,ss,ff,pre=0; ntrk=0;
     while(fgets(l,sizeof l,f)){ char*q=l; while(*q==' '||*q=='\t')q++;
         if(!strncmp(q,"FILE",4)&&(q=strchr(q,'"'))){ char*e=strchr(q+1,'"'); if(!e)break; *e=0; const char*b=strrchr(q+1,'\\'); b=b?b+1:q+1; const char*s=strrchr(path,'/'); snprintf(img,sizeof img,"%.*s/%s",(int)(s-path),path,b); }
-        else if(sscanf(q,"TRACK %d %31s",&n,ty)==2&&n>0&&n<99){ntrk=n;trk[n].audio=!strcmp(ty,"AUDIO");if(strstr(ty,"MODE2"))dataoff=24;} else if(sscanf(q,"PREGAP %d:%d:%d",&mm,&ss,&ff)==3)pre+=(mm*60+ss)*75+ff;
+        else if(sscanf(q,"TRACK %d %31s",&n,ty)==2&&n>0&&n<=99){ntrk=n;trk[n].audio=!strcmp(ty,"AUDIO");if(strstr(ty,"MODE2"))dataoff=24;} else if(sscanf(q,"PREGAP %d:%d:%d",&mm,&ss,&ff)==3)pre+=(mm*60+ss)*75+ff;
         else if(sscanf(q,"INDEX %d %d:%d:%d",&n,&mm,&ss,&ff)==4&&n==1){trk[ntrk].lba=(mm*60+ss)*75+ff+pre;trk[ntrk].file=(mm*60+ss)*75+ff;} }
     fclose(f); if(!ntrk||!img[0])return 0; bin=fopen(img,"rb");
     if(!bin){ char*b=strrchr(img,'/'); *b=0; DIR*D=opendir(img); *b='/'; struct dirent*e; while(D&&(e=readdir(D)))if(!strcasecmp(e->d_name,b+1)){ strcpy(b+1,e->d_name); bin=fopen(img,"rb"); break; } if(D)closedir(D); }   // Rally's sheet says CD.BIN, the file is CD.bin: not the same on Linux
@@ -26,7 +26,7 @@ static int filepos(int lba){ int t=track_at(lba); return lba-trk[t].lba+trk[t].f
 // --- ISO 9660, read from the image
 int iso_read(u32 lba,u32 off,void*to,u32 n){ u8*d=to; if(!bin)return 0; while(n){ u32 s=lba+off/2048,o=off%2048,k=2048-o; if(k>n)k=n; fseeko(bin,(off_t)s*2352+dataoff+o,SEEK_SET); if(fread(d,1,k,bin)!=k)return 0; d+=k; off+=k; n-=k; } return 1; }
 static int isodir(u32 lba,u32 size,const char*name,size_t len,u32*fl,u32*fs,void(*cb)(const char*,u32,int)){
-    u8 b[2048]; for(u32 s=0;s<size;s+=2048){ if(!iso_read(lba,s,b,2048))return 0; for(int q=0;q<2016&&b[q];q+=b[q]){ int l=b[q+32]; char nm[256]; if(l==1&&b[q+33]<2)continue; memcpy(nm,b+q+33,(size_t)l); nm[l]=0; char*v=strchr(nm,';'); if(v)*v=0; v=strrchr(nm,'.'); if(v&&!v[1])*v=0;
+    u8 b[2048]; for(u32 s=0;s<size;s+=2048){ if(!iso_read(lba,s,b,2048))return 0; for(int q=0;q<2016&&b[q];q+=b[q]){ int l=b[q+32]; char nm[256]; if(q+33+l>2048)break; if(l==1&&b[q+33]<2)continue; memcpy(nm,b+q+33,(size_t)l); nm[l]=0; char*v=strchr(nm,';'); if(v)*v=0; v=strrchr(nm,'.'); if(v&&!v[1])*v=0;
         u32 L,S; memcpy(&L,b+q+2,4); memcpy(&S,b+q+10,4); int dir=b[q+25]>>1&1; if(cb)cb(nm,S,dir); else if(name&&strlen(nm)==len&&!strncasecmp(nm,name,len)){ *fl=L; *fs=S; return 1+dir; } } } return 0; }
 static int isowalk(const char*p,u32*l,u32*s){ u8 v[2048]; if(!iso_read(16,0,v,2048)||memcmp(v+1,"CD001",5))return 0; memcpy(l,v+158,4); memcpy(s,v+166,4); int k=2; while(*p=='/'&&p[1]){ p++; const char*e=strchr(p,'/'); size_t n=e?(size_t)(e-p):strlen(p); if(k!=2||!(k=isodir(*l,*s,p,n,l,s,0)))return 0; p+=n; } return k; }
 int iso_find(const char*p,u32*lba,u32*size){ int k=isowalk(p,lba,size); if(k==2)*size=~0u; return k; }

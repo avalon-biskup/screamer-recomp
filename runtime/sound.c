@@ -60,6 +60,9 @@ void snd_init(void){
     static s16 z[44100/20*2]; if(str){SDL_PutAudioStreamData(str,z,sizeof z);SDL_ResumeAudioStreamDevice(str);} t0=now_ns();
     const char*w=getenv("SCR_AUDIO_DUMP"); if(w)wav=fopen(w,"wb");  // raw s16le stereo 44100
 }
+// The sound card's clock is never quite the computer's: it plays up to 0.5% faster or slower, which nobody hears, so that about 50 ms stay ready. Without this the sound
+// ran out or piled up every few minutes. Q: what is ready, in samples; the result: the speed to play at.
+static double steer(double q,double dt){ static double avg=2205; avg+=(q-avg)*(dt<2?dt/2:1); double k=(avg-2205)/2205*.006; return 1+(k>.005?.005:k<-.005?-.005:k); }
 void snd_tick(u64 t){
     static s16 b[2048*2]; static double ph; u64 want=(u64)((t-t0)*(44100/1e9)); sb_pump(); if(want<made+88)return; 
     u64 n=want-made; made=want; if(n>2048)n=2048;
@@ -71,5 +74,6 @@ void snd_tick(u64 t){
     sb_pump(); if(verbose){ static u32 last; if(lost!=last){ LOG("effects: %u samples late\n",lost-last); last=lost; } }
     if(wav)fwrite(b,4,n,wav);
     if(opt_mute)return;
-    if(str){ int q=SDL_GetAudioStreamQueued(str); if(q>44100*4/5)return; if(q<44100*4/100){static s16 z[441*2*2];SDL_PutAudioStreamData(str,z,sizeof z);} SDL_PutAudioStreamData(str,b,(int)n*4); }
+    if(str){ int q=SDL_GetAudioStreamQueued(str); static double was=1; double k=steer(q/4.,(double)n/44100); if(fabs(k-was)>2e-5)SDL_SetAudioStreamFrequencyRatio(str,(float)(was=k));
+        if(q>44100*4/5)return; if(q<44100*4/100){static s16 z[441*2*2];SDL_PutAudioStreamData(str,z,sizeof z);} SDL_PutAudioStreamData(str,b,(int)n*4); }
 }

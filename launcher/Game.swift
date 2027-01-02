@@ -55,6 +55,7 @@ final class Launcher: ObservableObject {
     /// How far the conversion of a game is (0...1), and what it is doing.
     @Published private(set) var progress: (Double, String)?
     private var converting: Process?
+    private var stopped = false     // the player cancelled the conversion
     @Published var error: String?
     @Published var settings: Settings
     /// The connected controllers, while the controller's page is shown.
@@ -260,7 +261,7 @@ final class Launcher: ObservableObject {
         if Self.find(title.program, in: copy) != nil, let why = Self.noCD(copy, title) { error = why; return }
         process.standardOutput = output
         process.standardError = errors
-        (error, progress, converting) = (nil, (0, "Checking your copy"), process)
+        (error, progress, converting, stopped) = (nil, (0, "Checking your copy"), process, false)
         do { try process.run() } catch {
             (progress, converting) = (nil, nil)
             self.error = "Couldn’t start the conversion: \(error.localizedDescription)"
@@ -284,7 +285,7 @@ final class Launcher: ObservableObject {
                 (self.progress, self.converting) = (nil, nil)
                 if ok, let folder, let why = Self.noCD(URL(fileURLWithPath: folder), title) { self.error = why }
                 else if ok, let folder { self.settings.folders[title] = folder; self.saveSettings() }
-                else if process.terminationReason == .exit {
+                else if !self.stopped {       // it gave a reason, or it crashed
                     self.error = why.range(of: "error: ").map { String(why[$0.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines) + "." } ?? "The conversion stopped unexpectedly."
                 }
                 self.checkFolder()
@@ -292,7 +293,7 @@ final class Launcher: ObservableObject {
         }
     }
 
-    func stopConverting() { converting?.terminate() }
+    func stopConverting() { stopped = true; converting?.terminate() }
 
     /// Without a window: another launcher asks for the game. Nil when it worked, else the reason.
     func convertNow(_ copy: URL) -> String? {
@@ -313,7 +314,9 @@ final class Launcher: ObservableObject {
             if let why = Self.noCD(URL(fileURLWithPath: folder), settings.title) { return why }
             try? "\(copy.path)\n\(folder)\n".write(to: Self.note(settings.title), atomically: true, encoding: .utf8)
         }
-        return process.terminationStatus == 0 ? nil : why.replacingOccurrences(of: "error: ", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if process.terminationStatus == 0 { return nil }
+        let reason = why.replacingOccurrences(of: "error: ", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return reason.isEmpty ? "The conversion stopped unexpectedly." : reason
     }
 
     // MARK: Controllers
